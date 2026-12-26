@@ -1,0 +1,7 @@
+node_modules
+dist
+storage
+certs
+backups
+.env
+credentials.csv

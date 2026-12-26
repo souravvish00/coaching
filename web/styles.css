@@ -1,0 +1,24 @@
+@import "tailwindcss";
+@theme {
+  --color-coral: #FF7F50;
+  --color-coral-dark: #B4461F;
+  --color-peach: #FFE5B4;
+  --color-cream: #FFF9F2;
+  --color-ink: #242424;
+  --color-muted: #6B6B6B;
+  --color-line: #F0E5D8;
+  --color-good: #219653;
+  --color-bad: #E5484D;
+}
+@layer base {
+  body { background: var(--color-cream); color: var(--color-ink); font-family: system-ui, sans-serif; }
+  input, select, textarea { @apply w-full rounded-lg border border-line bg-white px-3 py-2 text-base; }
+  input[type=checkbox], input[type=radio] { @apply w-4 h-4 accent-coral; }
+  h1 { @apply text-3xl font-bold; }
+  h2 { @apply text-xl font-bold; }
+}
+@layer components {
+  .btn { @apply inline-block cursor-pointer rounded-xl bg-coral px-4 py-2 font-semibold text-ink transition hover:brightness-95 disabled:opacity-50; }
+  .btn2 { @apply inline-block cursor-pointer rounded-xl border border-line bg-white px-4 py-2 font-semibold transition hover:bg-peach; }
+  .card { @apply rounded-2xl border border-line bg-white p-5 shadow-sm; }
+}
