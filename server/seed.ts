@@ -7,9 +7,14 @@ import { createUser, enrol } from './routes-admin';
 async function main() {
   await migrate();
   if (await one(`SELECT 1 FROM users WHERE role='admin'`)) return console.log('Already seeded');
-  const email = (process.env.ADMIN_EMAIL || '').toLowerCase(), password = process.env.ADMIN_PASSWORD || '';
+  // AUTO_ADMIN=1 (local trial) creates a random admin password instead of requiring one.
+  const auto = process.env.AUTO_ADMIN === '1';
+  const email = (process.env.ADMIN_EMAIL || (auto ? 'admin@demo.example' : '')).toLowerCase();
+  const password = process.env.ADMIN_PASSWORD || (auto ? randomBytes(12).toString('base64url') : '');
   if (!email || password.length < 10) throw new Error('Set ADMIN_EMAIL and an ADMIN_PASSWORD of 10+ characters');
   await many(`INSERT INTO users(role,name,email,password_hash) VALUES('admin','Super Admin',$1,$2)`, [email, hashPassword(password)]);
+  if (process.env.ADMIN_FILE) writeFileSync(process.env.ADMIN_FILE,
+    `Admin login\nEmail:    ${email}\nPassword: ${password}\nChange it under Profile after the first login.\n`, { mode: 0o600 });
   const rows = ['role,name,email,password'];
   const ids: Record<string, number[]> = { teacher: [], student: [] };
   for (const [role, count] of [['teacher', 5], ['student', 100]] as const) {

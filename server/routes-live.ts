@@ -72,7 +72,29 @@ live.post('/classes/:id/join', auth(), async (req: any, res) => {
   if (!host) await many('INSERT INTO attendance VALUES($1,$2,true) ON CONFLICT(class_id,user_id) DO UPDATE SET present=true', [c.id, req.user.id]);
   if (c.meeting_url) return res.json({ external: c.meeting_url });
   const k = liveKit() || fail(503, 'The built-in classroom is not configured');
-  res.json({ url: k!.url, token: roomToken(k!, req.user, `class-${c.id}`, host, c.students_can_speak), canPublish: host || c.students_can_speak });
+  const block = host ? null : await one('SELECT kind FROM class_blocks WHERE class_id=$1 AND user_id=$2', [c.id, req.user.id]);
+  if (block?.kind === 'remove') fail(403, 'The teacher removed you from this class');
+  const speak = c.students_can_speak && block?.kind !== 'mute';
+  res.json({ url: k!.url, token: roomToken(k!, req.user, `class-${c.id}`, host, speak), canPublish: host || speak });
+});
+// Teacher controls: mute (stop a student publishing), allow again, or remove from the class.
+live.post('/classes/:id/moderate', staff, async (req: any, res) => {
+  const c = await find(req), user = Number(req.body.identity) || 0, action = String(req.body.action);
+  if (c.status !== 'live') fail(409, 'The class is not live');
+  if (!['mute', 'allow', 'remove'].includes(action)) fail(400, 'Unknown action');
+  if (!(await one('SELECT 1 FROM enrolments WHERE batch_id=$1 AND user_id=$2', [c.batch_id, user]))) fail(404, 'Student is not in this batch');
+  const k = liveKit() || fail(503, 'The built-in classroom is not configured');
+  if (action === 'allow') await many('DELETE FROM class_blocks WHERE class_id=$1 AND user_id=$2', [c.id, user]);
+  else await many('INSERT INTO class_blocks VALUES($1,$2,$3) ON CONFLICT(class_id,user_id) DO UPDATE SET kind=excluded.kind', [c.id, user, action]);
+  const room = `class-${c.id}`, method = action === 'remove' ? 'RemoveParticipant' : 'UpdateParticipant';
+  const r = await fetch(`${k!.url.replace(/^ws/, 'http').replace(/\/$/, '')}/twirp/livekit.RoomService/${method}`, {
+    method: 'POST', signal: AbortSignal.timeout(10000),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${roomToken(k!, req.user, room, true, true)}` },
+    body: JSON.stringify({ room, identity: String(user), ...(action === 'remove' ? {} : { permission: { can_subscribe: true, can_publish_data: true, can_publish: action === 'allow' } }) }),
+  }).catch(() => null);
+  if (!r?.ok) fail(502, 'The video server did not accept the request');
+  await audit(req.user.id, `class.${action}`, `${c.id}:${user}`);
+  res.json({ ok: true });
 });
 live.get('/classes/:id/attendance', staff, async (req: any, res) => {
   const c = await find(req);

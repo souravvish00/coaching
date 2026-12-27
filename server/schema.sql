@@ -75,3 +75,18 @@ CREATE TABLE IF NOT EXISTS settings(key text PRIMARY KEY, value text NOT NULL);
 CREATE TABLE IF NOT EXISTS coupons(
   code text PRIMARY KEY, percent int NOT NULL CHECK(percent BETWEEN 1 AND 100), max_uses int NOT NULL,
   used int NOT NULL DEFAULT 0, expires_at timestamptz, active boolean NOT NULL DEFAULT true);
+-- v1.0
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS thumbnail text;
+CREATE TABLE IF NOT EXISTS assignments(
+  id serial PRIMARY KEY, batch_id int NOT NULL REFERENCES batches, title text NOT NULL, instructions text NOT NULL DEFAULT '',
+  due_at timestamptz NOT NULL, max_marks int NOT NULL CHECK(max_marks>0), created_by int NOT NULL REFERENCES users);
+CREATE TABLE IF NOT EXISTS submissions(
+  id serial PRIMARY KEY, assignment_id int NOT NULL REFERENCES assignments ON DELETE CASCADE, user_id int NOT NULL REFERENCES users,
+  filename text NOT NULL, stored text NOT NULL, marks real, feedback text NOT NULL DEFAULT '',
+  submitted_at timestamptz NOT NULL DEFAULT now(), UNIQUE(assignment_id,user_id));
+CREATE TABLE IF NOT EXISTS chapters(id serial PRIMARY KEY, subject text NOT NULL, name text NOT NULL, UNIQUE(subject,name));
+CREATE TABLE IF NOT EXISTS class_blocks(
+  class_id int REFERENCES live_classes ON DELETE CASCADE, user_id int REFERENCES users, kind text NOT NULL,
+  PRIMARY KEY(class_id,user_id));
+CREATE TABLE IF NOT EXISTS reset_tokens(
+  token_hash text PRIMARY KEY, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, expires_at timestamptz NOT NULL);

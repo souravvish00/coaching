@@ -56,7 +56,10 @@ export function Courses() {
         <Field label="Description" name="description" required={false} defaultValue={edit?.description} />
         {edit && <><label className="grid gap-1 text-sm font-medium">Syllabus<textarea name="syllabus" rows={4} defaultValue={edit.syllabus} /></label>
           <label className="flex gap-2 text-sm"><input type="checkbox" name="archived" defaultChecked={edit.archived} /> Archived (hidden from the website)</label></>}
-      </Form>{edit && <button className="btn2 mt-2" onClick={() => setEdit(null)}>Cancel editing</button>}</div>
+      </Form>{edit && <><label className="mt-3 grid gap-1 text-sm font-medium">Course image (PNG, JPG or WebP, up to 2 MB)
+        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0];
+          if (f) act(api(`/admin/courses/${edit.id}/thumbnail?filename=${encodeURIComponent(f.name)}`, 'PUT', f)); }} /></label>
+        <button className="btn2 mt-2" onClick={() => setEdit(null)}>Cancel editing</button></>}</div>
     <Table head={['Course', 'Board', 'Class', 'Price', 'Status', 'Actions']} rows={(data || []).map((c: any) => [c.title, c.board, c.class_level, `₹${c.offer_price ?? c.price}`,
       c.archived ? 'Archived' : c.published ? 'Published' : 'Draft',
       <div className="flex flex-wrap gap-2"><button className="btn2" onClick={() => setEdit(c)}>Edit</button>
@@ -85,9 +88,8 @@ export function BatchesAdmin() {
   </div>;
 }
 function Members({ batch, changed, close }: any) {
-  const { data, load } = useData(`/batches/${batch.id}`), users = useData('/admin/users');
-  const teachers = (batch.teachers || '').split(', ');
-  const list = [...(users.data || []).filter((u: any) => u.role === 'teacher' && teachers.includes(u.name)), ...(data?.students || [])];
+  const { data, load } = useData(`/batches/${batch.id}`);
+  const list = [...(data?.teachers || []), ...(data?.students || [])];
   return <div className="card grid gap-2"><div className="flex justify-between"><h2>Members of {batch.name}</h2><button className="btn2" onClick={close}>Close</button></div>
     {list.map((u: any) => <div key={u.id} className="flex items-center justify-between gap-2 border-t border-line pt-2"><span>{u.name} <span className="text-muted">{u.role === 'teacher' ? '(teacher)' : ''}</span></span>
       <Danger q={`Remove ${u.name} from this batch?`} onYes={() => api(`/admin/batches/${batch.id}/members/${u.id}`, 'DELETE').then(() => { load(); changed(); close(); })}>Remove</Danger></div>)}
@@ -171,7 +173,8 @@ export function Settings() {
   return <div className="card max-w-2xl"><h1 className="mb-3">Website settings</h1>{data &&
     <Form submit="Save settings" onSubmit={async (v) => { await api('/admin/settings', 'PUT', v); location.reload(); }}>
       {field('site_name', 'Institute name')}{field('headline', 'Home page headline')}{field('subtitle', 'Home page subtitle')}
-      {field('about', 'About us', true)}{field('contact', 'Contact details', true)}
+      {field('about', 'About us', true)}{field('faq', 'FAQ, one per line: Question | Answer', true)}
+      {field('testimonials', 'Testimonials from real students, one per line: Name | What they said', true)}{field('contact', 'Contact details', true)}
       {field('boards', 'Boards (comma separated)')}{field('classes', 'Classes (comma separated)')}{field('subjects', 'Subjects (comma separated)')}
     </Form>}</div>;
 }

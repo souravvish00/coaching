@@ -21,7 +21,8 @@ export async function upload(file: File, batch: number, meta: any, onProgress: (
   localStorage.removeItem(key);
 }
 function Uploader({ batch, done }: { batch: number; done: () => void }) {
-  const [pct, setPct] = useState<string>('');
+  const [pct, setPct] = useState<string>(''), chapters = useData('/chapters').data || [];
+  const [subject, setSubject] = useState('');
   return <div className="card"><h2 className="mb-3">Upload notes, slides or a recorded lesson</h2>
     <Form submit="Upload" onSubmit={async (v) => {
       const files = [...(document.getElementById('files') as HTMLInputElement).files!];
@@ -31,7 +32,9 @@ function Uploader({ batch, done }: { batch: number; done: () => void }) {
       }
       setPct(''); done();
     }}>
-      <div className="grid gap-3 sm:grid-cols-3"><Field label="Title" name="title" /><Field label="Subject" name="subject" /><Field label="Chapter" name="chapter" /></div>
+      <div className="grid gap-3 sm:grid-cols-3"><Field label="Title" name="title" /><Field label="Subject" name="subject" list="subjects" onChange={(e: any) => setSubject(e.target.value)} /><Field label="Chapter" name="chapter" list="chapters" /></div>
+      <datalist id="subjects">{[...new Set<string>(chapters.map((c: any) => c.subject))].map((s) => <option key={s} value={s} />)}</datalist>
+      <datalist id="chapters">{chapters.filter((c: any) => !subject || c.subject === subject).map((c: any) => <option key={c.id} value={c.name} />)}</datalist>
       <label className="rounded-xl border-2 border-dashed border-coral p-5 text-sm font-medium">Drop files here or choose
         <input id="files" type="file" multiple required accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.mp4,.webm,.mov,.jpg,.jpeg,.png,.webp" /></label>
       {pct && <p role="status">{pct}</p>}

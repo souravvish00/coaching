@@ -26,15 +26,33 @@ function CourseCard({ c, user }: any) {
     } catch (e: any) { setError(e.message); }
   }
   return <article className="card flex flex-col gap-2 transition hover:-translate-y-1 hover:shadow-md">
-    <div className="rounded-xl bg-gradient-to-br from-peach to-coral p-6 text-2xl font-bold">Class {c.class_level}</div>
+    {c.thumbnail ? <img src={`/api/courses/${c.id}/thumbnail?v=${c.thumbnail}`} alt="" className="aspect-video w-full rounded-xl object-cover" />
+      : <div className="rounded-xl bg-gradient-to-br from-peach to-coral p-6 text-2xl font-bold">Class {c.class_level}</div>}
     <p className="text-sm font-semibold text-coral-dark">{c.board} Board</p>
-    <h3 className="text-lg font-bold">{c.title}</h3><p className="flex-1 text-muted">{c.description}</p>
+    <h3 className="text-lg font-bold"><a className="hover:underline" href={`#/course/${c.id}`}>{c.title}</a></h3><p className="flex-1 text-muted">{c.description}</p>
     {price(c)}
     {!c.batch_id ? <p className="text-muted">Batch opening soon</p>
       : (!user || user.role === 'student') && <>{user && <input aria-label="Coupon code" placeholder="Coupon code (optional)" value={coupon} onChange={(e) => setCoupon(e.target.value)} />}
         <button className="btn" onClick={buy}>Enrol now</button></>}
     <Note error={error} />
   </article>;
+}
+/** Settings lines written as "left | right". */
+const pairs = (v: string) => v.split('\n').map((l) => l.split('|').map((s) => s.trim())).filter((p) => p[0] && p[1]);
+export function CoursePage({ id, user }: { id: number; user: any }) {
+  const { data } = useData('/courses'), c = data?.find((x: any) => x.id === id);
+  if (!data) return <p className="p-6">Loading…</p>;
+  if (!c) return <p className="p-6">This course is not available.</p>;
+  return <main className="mx-auto grid max-w-5xl gap-5 px-4 py-8 md:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid content-start gap-4"><h1>{c.title}</h1><p className="text-muted">{c.board} Board · Class {c.class_level} · Access for {c.validity_days} days</p>
+      <p>{c.description}</p><div className="card"><h2>Syllabus</h2><p className="mt-2 whitespace-pre-wrap">{c.syllabus || 'Syllabus will be added soon.'}</p></div></div>
+    <CourseCard c={c} user={user} /></main>;
+}
+export function Offers({ user }: any) {
+  const { data } = useData('/courses'), list = (data || []).filter((c: any) => c.offer_price != null && c.offer_price < c.price);
+  return <main className="mx-auto max-w-6xl px-4 py-8"><h1>Offers</h1>
+    <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{list.map((c: any) => <CourseCard key={c.id} c={c} user={user} />)}</div>
+    {data && !list.length && <p className="mt-3 text-muted">No offers right now.</p>}</main>;
 }
 const FAQ = [
   ['Which classes are covered?', 'Classes 8, 9 and 10 for the JAC and CBSE boards.'],
@@ -72,11 +90,23 @@ export function Home({ user, site }: any) {
         ['Pick up where you left off', 'Videos resume from your last position.'], ['Know where you stand', 'Timed tests with instant scores.']]
         .map(([t, d]) => <div key={t} className="card"><h3 className="font-bold">{t}</h3><p className="text-muted">{d}</p></div>)}</div>
     </section>
+    {pairs(site.testimonials).length > 0 && <section className="mx-auto max-w-6xl px-4 py-6"><h2>What our students say</h2>
+      <div className="mt-4 grid gap-5 sm:grid-cols-3">{pairs(site.testimonials).map(([name, quote]) => <figure key={name + quote} className="card"><blockquote>{quote}</blockquote><figcaption className="mt-2 font-semibold">{name}</figcaption></figure>)}</div></section>}
     <section className="mx-auto max-w-3xl px-4 py-10"><h2>Frequently asked questions</h2>
-      {FAQ.map(([q, a]) => <details key={q} className="card mt-3"><summary className="cursor-pointer font-semibold">{q}</summary><p className="mt-2 text-muted">{a}</p></details>)}
+      {(pairs(site.faq).length ? pairs(site.faq) : FAQ).map(([q, a]) => <details key={q} className="card mt-3"><summary className="cursor-pointer font-semibold">{q}</summary><p className="mt-2 text-muted">{a}</p></details>)}
     </section>
     <footer className="border-t border-line bg-white p-6 text-center text-muted">{site.site_name} · {site.contact}</footer>
   </main>;
+}
+export function Forgot() {
+  return <main className="mx-auto max-w-sm px-4 py-12"><div className="card grid gap-3"><h1>Forgot password</h1>
+    <p className="text-sm text-muted">If the email has an account, a reset link is sent to it.</p>
+    <Form submit="Send link" onSubmit={(v) => api('/forgot', 'POST', v)}><Field label="Email" name="email" type="email" /></Form></div></main>;
+}
+export function Reset({ token }: { token: string }) {
+  return <main className="mx-auto max-w-sm px-4 py-12"><div className="card grid gap-3"><h1>New password</h1>
+    <Form submit="Change password" onSubmit={async (v) => { await api('/reset', 'POST', { ...v, token }); location.hash = '#/login'; }}>
+      <Field label="New password" name="password" type="password" minLength={8} /></Form></div></main>;
 }
 export function Login({ register, onDone }: { register?: boolean; onDone: () => Promise<void> }) {
   return <main className="mx-auto max-w-sm px-4 py-12"><div className="card grid gap-4">
@@ -87,6 +117,7 @@ export function Login({ register, onDone }: { register?: boolean; onDone: () => 
       {register && <><Field label="Full name" name="name" /><Field label="Mobile number" name="phone" type="tel" /></>}
       <Field label="Email" name="email" type="email" /><Field label="Password" name="password" type="password" minLength={8} />
     </Form>
+    {!register && <a className="text-sm underline" href="#/forgot">Forgot password?</a>}
     <a className="text-coral-dark underline" href={register ? '#/login' : '#/register'}>{register ? 'I already have an account' : 'New student? Register'}</a>
   </div></main>;
 }

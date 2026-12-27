@@ -9,6 +9,7 @@ import { pay } from './routes-pay';
 import { live } from './routes-live';
 import { manage } from './routes-manage';
 import { notifyBatch } from './notify';
+import { learn, resetRouter } from './routes-learn';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -84,7 +85,8 @@ api.get('/batches/:id', auth(), async (req: any, res) => {
       FROM tests t WHERE batch_id=$1 AND ($3::boolean OR published) ORDER BY t.id`, [id, req.user.id, !isStudent]),
     announcements: await many(`SELECT a.id,a.body,a.created_at,u.name FROM announcements a JOIN users u ON u.id=a.author_id
       WHERE batch_id=$1 ORDER BY a.id DESC LIMIT 20`, [id]),
-    students: isStudent ? [] : await many(`SELECT u.id,u.name,u.email FROM enrolments e JOIN users u ON u.id=e.user_id
+    teachers: isStudent ? [] : await many(`SELECT u.id,u.name,u.role FROM batch_teachers t JOIN users u ON u.id=t.user_id WHERE t.batch_id=$1 ORDER BY u.name`, [id]),
+    students: isStudent ? [] : await many(`SELECT u.id,u.name,u.email,u.role FROM enrolments e JOIN users u ON u.id=e.user_id
       WHERE e.batch_id=$1 ORDER BY u.name`, [id]),
   });
 });
@@ -95,7 +97,7 @@ api.post('/batches/:id/announcements', auth('admin', 'teacher'), async (req: any
   await notifyBatch(id, `Announcement: ${body.slice(0, 200)}`);
   res.status(201).json({ ok: true });
 });
-api.use(admin, content, exams, pay, live, manage);
+api.use(admin, content, exams, pay, live, manage, learn, resetRouter(limit));
 api.use((_req, res) => { res.status(404).json({ error: 'Not found' }); });
 app.use('/api', api);
 app.use(express.static(join(__dirname, '..', 'dist')));

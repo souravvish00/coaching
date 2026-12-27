@@ -16,7 +16,7 @@ export function checkPassword(pw: string, stored: string) {
 }
 
 const cookie = (req: any) => /(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1];
-const secure = () => (process.env.NODE_ENV === 'production' ? '; Secure' : '');
+const secure = () => (process.env.NODE_ENV === 'production' && process.env.COOKIE_SECURE !== '0' ? '; Secure' : '');
 
 export async function startSession(res: any, userId: number) {
   const token = randomBytes(32).toString('hex');

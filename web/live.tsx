@@ -78,7 +78,7 @@ const loadLiveKit = () => new Promise<any>((ok, no) => {
 export function Classroom({ id, user }: { id: number; user: any }) {
   const { data, error } = useData('/classes');
   const stage = useRef<HTMLDivElement>(null), room = useRef<any>(null);
-  const [status, setStatus] = useState('Connecting…'), [people, setPeople] = useState<string[]>([]), [chat, setChat] = useState<string[]>([]);
+  const [status, setStatus] = useState('Connecting…'), [people, setPeople] = useState<any[]>([]), [chat, setChat] = useState<string[]>([]);
   const [on, setOn] = useState<any>({}), [canPublish, setCan] = useState(false), [problem, setProblem] = useState(''), [mins, setMins] = useState(0);
   const staff = user.role !== 'student', cls = data?.classes.find((c: any) => c.id === id);
   useEffect(() => {
@@ -90,7 +90,7 @@ export function Classroom({ id, user }: { id: number; user: any }) {
       const LK = await loadLiveKit();
       if (gone) return;
       const r = new LK.Room({ adaptiveStream: true, dynacast: true }); room.current = r;
-      const refresh = () => setPeople([r.localParticipant, ...r.remoteParticipants.values()].map((p: any) => p.name || p.identity));
+      const refresh = () => setPeople([r.localParticipant, ...r.remoteParticipants.values()].map((p: any) => ({ id: p.identity, name: p.name || p.identity, me: p === r.localParticipant })));
       r.on(LK.RoomEvent.TrackSubscribed, (track: any) => {
         const el = track.attach();
         el.className = track.kind === 'video' ? 'w-full rounded-xl bg-ink' : '';
@@ -100,6 +100,10 @@ export function Classroom({ id, user }: { id: number; user: any }) {
           if (pub.track?.kind !== 'video') return; // never play your own microphone back
           const el = pub.track.attach(); el.className = 'w-full rounded-xl bg-ink'; stage.current?.appendChild(el);
         }).on(LK.RoomEvent.LocalTrackUnpublished, (pub: any) => pub.track?.detach().forEach((el: Element) => el.remove()))
+        .on(LK.RoomEvent.ParticipantPermissionsChanged, (_old: any, p: any) => {
+          if (p !== r.localParticipant) return;
+          setCan(!!p.permissions?.canPublish); if (!p.permissions?.canPublish) setOn({});
+        })
         .on(LK.RoomEvent.ParticipantConnected, refresh).on(LK.RoomEvent.ParticipantDisconnected, refresh)
         .on(LK.RoomEvent.ConnectionStateChanged, (s: string) => setStatus(s))
         .on(LK.RoomEvent.DataReceived, (bytes: Uint8Array, p: any) => setChat((c) => [...c, `${p?.name || 'Guest'}: ${new TextDecoder().decode(bytes).slice(0, 500)}`]));
@@ -129,7 +133,9 @@ export function Classroom({ id, user }: { id: number; user: any }) {
         {staff && cls && <Recorder batch={cls.batch_id} subject={cls.subject} title={cls.title} />}
       </div>
       <aside className="grid content-start gap-3">
-        <div className="card"><h2>People ({people.length})</h2><ul className="max-h-40 overflow-auto text-sm">{people.map((p, i) => <li key={i}>{p}</li>)}</ul></div>
+        <div className="card"><h2>People ({people.length})</h2><ul className="max-h-60 overflow-auto text-sm">{people.map((p, i) => <li key={p.id || i} className="flex flex-wrap items-center gap-2 py-1">{p.name}
+          {staff && !p.me && (['mute', 'allow', 'remove'] as const).map((a) => <button key={a} className="cursor-pointer text-xs capitalize underline"
+            onClick={() => api(`/classes/${id}/moderate`, 'POST', { identity: p.id, action: a }).then(() => setProblem(''), (e) => setProblem(e.message))}>{a}</button>)}</li>)}</ul></div>
         <div className="card grid gap-2"><h2>Chat</h2><ul className="max-h-60 overflow-auto text-sm">{chat.map((m, i) => <li key={i}>{m}</li>)}</ul>
           <Form submit="Send" onSubmit={async (v) => {
             if (!room.current) throw new Error('Not connected');

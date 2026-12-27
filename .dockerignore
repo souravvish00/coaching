@@ -5,3 +5,4 @@ certs
 backups
 .env
 credentials.csv
+ADMIN-LOGIN.txt

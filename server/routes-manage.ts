@@ -115,7 +115,7 @@ manage.post('/admin/notify', guard, async (req: any, res) => {
 export const DEFAULTS: Record<string, string> = {
   site_name: 'Vidya Coaching', headline: 'Learn every chapter. Walk into the exam ready.',
   subtitle: 'Notes, recorded lessons and timed tests for Class 8–10, JAC and CBSE.',
-  about: '', contact: '', boards: 'CBSE, JAC', classes: '8, 9, 10', subjects: 'Mathematics, Science, English, Hindi, Social Science',
+  about: '', contact: '', faq: '', testimonials: '', boards: 'CBSE, JAC', classes: '8, 9, 10', subjects: 'Mathematics, Science, English, Hindi, Social Science',
 };
 manage.get('/settings', async (_q, res) => {
   const rows = await many('SELECT key,value FROM settings');

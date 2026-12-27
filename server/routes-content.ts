@@ -9,7 +9,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 export const content = Router();
-const DIR = () => { const d = resolve(process.env.STORAGE_DIR || 'storage'); mkdirSync(d, { recursive: true }); return d; };
+export const DIR = () => { const d = resolve(process.env.STORAGE_DIR || 'storage'); mkdirSync(d, { recursive: true }); return d; };
 const MAX = () => Number(process.env.MAX_UPLOAD_MB || 2048) * 1024 * 1024;
 const staff = auth('admin', 'teacher');
 
@@ -18,7 +18,7 @@ const zip = (b: Buffer) => b.subarray(0, 2).toString() === 'PK';
 const ole = (b: Buffer) => b.subarray(0, 4).toString('hex') === 'd0cf11e0';
 const ftyp = (b: Buffer) => b.subarray(4, 8).toString() === 'ftyp';
 const OOXML = 'application/vnd.openxmlformats-officedocument.';
-const TYPES: Record<string, [string, (b: Buffer) => boolean]> = {
+export const TYPES: Record<string, [string, (b: Buffer) => boolean]> = {
   '.pdf': ['application/pdf', (b) => b.subarray(0, 5).toString() === '%PDF-'],
   '.doc': ['application/msword', ole], '.ppt': ['application/vnd.ms-powerpoint', ole], '.xls': ['application/vnd.ms-excel', ole],
   '.docx': [OOXML + 'wordprocessingml.document', zip], '.pptx': [OOXML + 'presentationml.presentation', zip],

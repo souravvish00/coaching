@@ -1,0 +1,22 @@
+# Try the app on your own computer: http://localhost:3000
+# The database is reachable only inside Docker. Do not use this file on a public server.
+name: coaching-local
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_DB: coaching, POSTGRES_USER: coaching, POSTGRES_HOST_AUTH_METHOD: trust }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "coaching", "-h", "127.0.0.1"], interval: 3s, retries: 30 }
+  app:
+    build: .
+    command: ["npx", "tsx", "server/local.ts"]
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      DATABASE_URL: postgres://coaching@db:5432/coaching
+      AUTO_ADMIN: "1"
+      ADMIN_FILE: /data/ADMIN-LOGIN.txt
+      CREDENTIALS_FILE: /data/credentials.csv
+      COOKIE_SECURE: "0"
+    volumes: [files:/data]
+    depends_on: { db: { condition: service_healthy } }
+volumes: { pgdata: {}, files: {} }
