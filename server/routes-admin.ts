@@ -55,7 +55,7 @@ admin.patch('/admin/users/:id', guard, async (req: any, res) => {
   res.json({ ok: true });
 });
 
-admin.get('/admin/courses', guard, async (_q, res) => res.json(await many('SELECT * FROM courses ORDER BY id')));
+admin.get('/admin/courses', guard, async (_q, res) => res.json(await many('SELECT c.*, (SELECT min(id) FROM batches b WHERE b.course_id=c.id) AS batch_id FROM courses c ORDER BY id')));
 admin.post('/admin/courses', guard, async (req: any, res) => {
   const d = req.body;
   const c = await one(`INSERT INTO courses(title,board,class_level,description,price,offer_price,validity_days,published)
@@ -63,6 +63,7 @@ admin.post('/admin/courses', guard, async (req: any, res) => {
     [text(d.title, 'Title'), text(d.board, 'Board'), text(d.class_level, 'Class'), String(d.description || ''),
      int(d.price, 'price'), d.offer_price === '' || d.offer_price == null ? null : int(d.offer_price, 'offer price'),
      int(d.validity_days || 365, 'validity'), !!d.published]);
+  await many(`INSERT INTO batches(course_id,name) VALUES($1,'Batch A')`, [c.id]);
   await audit(req.user.id, 'course.create', c.id);
   res.status(201).json(c);
 });

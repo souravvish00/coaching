@@ -68,7 +68,7 @@ export function Home({ user, site }: any) {
     && (!f.board || c.board === f.board) && (!f.class_level || c.class_level === f.class_level));
   const options = (k: string) => [...new Set<string>((data || []).map((c: any) => c.board && c[k]))];
   return <main>
-    <section className="bg-peach px-4 py-16 text-center">
+    <section className="px-4 py-28 text-center">
       <h1 className="mx-auto max-w-2xl !text-4xl sm:!text-5xl">{site.headline}</h1>
       <p className="mx-auto mt-4 max-w-xl text-lg">{site.subtitle}</p>
       <a className="btn mt-6" href="#courses" onClick={(e) => { e.preventDefault(); document.getElementById('courses')?.scrollIntoView({ behavior: 'smooth' }); }}>Explore Courses</a>
@@ -108,16 +108,16 @@ export function Reset({ token }: { token: string }) {
     <Form submit="Change password" onSubmit={async (v) => { await api('/reset', 'POST', { ...v, token }); location.hash = '#/login'; }}>
       <Field label="New password" name="password" type="password" minLength={8} /></Form></div></main>;
 }
-export function Login({ register, onDone }: { register?: boolean; onDone: () => Promise<void> }) {
+export function Login({ register, admin, onDone }: { register?: boolean; admin?: boolean; onDone: () => Promise<void> }) {
   return <main className="mx-auto max-w-sm px-4 py-12"><div className="card grid gap-4">
-    <h1>{register ? 'Create account' : 'Log in'}</h1>
+    <h1>{admin ? 'Admin login' : register ? 'Create account' : 'Log in'}</h1>
     <Form key={String(register)} submit={register ? 'Register' : 'Log in'} onSubmit={async (v) => {
-      await api(register ? '/register' : '/login', 'POST', v); await onDone(); location.hash = '#/dashboard';
+      await api(register ? '/register' : '/login', 'POST', v); await onDone(); if (!admin) location.hash = '#/dashboard';
     }}>
       {register && <><Field label="Full name" name="name" /><Field label="Mobile number" name="phone" type="tel" /></>}
       <Field label="Email" name="email" type="email" /><Field label="Password" name="password" type="password" minLength={8} />
     </Form>
     {!register && <a className="text-sm underline" href="#/forgot">Forgot password?</a>}
-    <a className="text-coral-dark underline" href={register ? '#/login' : '#/register'}>{register ? 'I already have an account' : 'New student? Register'}</a>
+    {!admin && <a className="text-coral-dark underline" href={register ? '#/login' : '#/register'}>{register ? 'I already have an account' : 'New student? Register'}</a>}
   </div></main>;
 }

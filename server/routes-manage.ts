@@ -21,7 +21,8 @@ manage.put('/admin/courses/:id', guard, async (req: any, res) => {
   res.json({ ok: true });
 });
 manage.delete('/admin/courses/:id', guard, async (req: any, res) => {
-  await many('DELETE FROM courses WHERE id=$1', [id(req.params.id)]);
+  // Removes the course's empty batches too; a batch with students or content still blocks the delete.
+  await many('WITH b AS (DELETE FROM batches WHERE course_id=$1) DELETE FROM courses WHERE id=$1', [id(req.params.id)]);
   await audit(req.user.id, 'course.delete', req.params.id);
   res.json({ ok: true });
 });
@@ -113,7 +114,7 @@ manage.post('/admin/notify', guard, async (req: any, res) => {
 
 // ---- Website settings ----
 export const DEFAULTS: Record<string, string> = {
-  site_name: 'Vidya Coaching', headline: 'Learn every chapter. Walk into the exam ready.',
+  site_name: 'Ohm Classes', headline: 'Learn every chapter. Walk into the exam ready.',
   subtitle: 'Notes, recorded lessons and timed tests for Class 8–10, JAC and CBSE.',
   about: '', contact: '', faq: '', testimonials: '', boards: 'CBSE, JAC', classes: '8, 9, 10', subjects: 'Mathematics, Science, English, Hindi, Social Science',
 };

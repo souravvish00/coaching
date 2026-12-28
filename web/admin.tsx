@@ -63,6 +63,7 @@ export function Courses() {
     <Table head={['Course', 'Board', 'Class', 'Price', 'Status', 'Actions']} rows={(data || []).map((c: any) => [c.title, c.board, c.class_level, `₹${c.offer_price ?? c.price}`,
       c.archived ? 'Archived' : c.published ? 'Published' : 'Draft',
       <div className="flex flex-wrap gap-2"><button className="btn2" onClick={() => setEdit(c)}>Edit</button>
+        {c.batch_id && <><a className="btn" href={`#/batch/${c.batch_id}`}>Upload video, PDF, PPT</a><a className="btn2" href="#/classes">Go live</a></>}
         {!c.archived && <button className="btn2" onClick={() => act(api(`/admin/courses/${c.id}`, 'PATCH', { published: !c.published }))}>{c.published ? 'Unpublish' : 'Publish'}</button>}
         <Danger q="Delete this course? Only courses without batches can be deleted." onYes={() => act(api(`/admin/courses/${c.id}`, 'DELETE'))}>Delete</Danger></div>])} />
   </div>;

@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path';
 
 const port = 3999, base = `http://localhost:${port}/api`, storage = mkdtempSync(join(tmpdir(), 'store-'));
 const env = { ...process.env, PORT: String(port), STORAGE_DIR: storage, FILE_SECRET: 'x'.repeat(40), AUTH_LIMIT: '100',
-  ADMIN_EMAIL: 'admin@demo.example', ADMIN_PASSWORD: 'test-only-password', RAZORPAY_WEBHOOK_SECRET: 'whsec',
+  SEED_DEMO: '1', ADMIN_EMAIL: 'admin@demo.example', ADMIN_PASSWORD: 'test-only-password', RAZORPAY_WEBHOOK_SECRET: 'whsec',
   RAZORPAY_KEY_ID: 'rzp_test_x', RAZORPAY_KEY_SECRET: 'keysecret',
   LIVEKIT_URL: 'ws://localhost:3997', LIVEKIT_API_KEY: 'devkey', LIVEKIT_API_SECRET: 's'.repeat(40),
   RESEND_URL: 'http://localhost:3997/emails', RESEND_API_KEY: 're_x', MAIL_FROM: 'a@demo.example', APP_URL: 'http://localhost:3999' };

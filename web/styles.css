@@ -1,14 +1,15 @@
 @import "tailwindcss";
 @theme {
-  --color-coral: #FF7F50;
-  --color-coral-dark: #B4461F;
-  --color-peach: #FFE5B4;
-  --color-cream: #FFF9F2;
-  --color-ink: #242424;
-  --color-muted: #6B6B6B;
-  --color-line: #F0E5D8;
-  --color-good: #219653;
-  --color-bad: #E5484D;
+  --color-white: #121212;
+  --color-coral: #ffc83d;
+  --color-coral-dark: #ffd874;
+  --color-peach: #2b2410;
+  --color-cream: #000000;
+  --color-ink: #f4f2ea;
+  --color-muted: #a8a79f;
+  --color-line: #2e2e2e;
+  --color-good: #4ade80;
+  --color-bad: #ff6b6f;
 }
 @layer base {
   body { background: var(--color-cream); color: var(--color-ink); font-family: system-ui, sans-serif; }
@@ -18,7 +19,13 @@
   h2 { @apply text-xl font-bold; }
 }
 @layer components {
-  .btn { @apply inline-block cursor-pointer rounded-xl bg-coral px-4 py-2 font-semibold text-ink transition hover:brightness-95 disabled:opacity-50; }
+  .btn { @apply inline-block cursor-pointer rounded-xl bg-coral px-4 py-2 font-semibold text-black transition hover:brightness-95 disabled:opacity-50; }
   .btn2 { @apply inline-block cursor-pointer rounded-xl border border-line bg-white px-4 py-2 font-semibold transition hover:bg-peach; }
   .card { @apply rounded-2xl border border-line bg-white p-5 shadow-sm; }
 }
+@layer base { :root { color-scheme: dark; } html { scroll-behavior: smooth; } }
+@supports (animation-timeline: view()) { @media (prefers-reduced-motion: no-preference) {
+  main section, main article { animation: rise both ease-out; animation-timeline: view(); animation-range: entry 0% entry 35%; }
+} }
+@keyframes rise { from { opacity: .2; transform: translateY(40px) scale(.97); } }
+@media print { :root { color-scheme: light; } body { background: #fff; color: #000; } }

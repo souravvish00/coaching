@@ -1,6 +1,6 @@
-# Vidya Coaching (version 0.3)
+# Ohm Classes
 
-"Vidya Coaching" is a placeholder name. Change it in `web/` and `build.mjs`.
+Admin: `https://ohmclasses.in/#/admin`. Set `ADMIN_PASSWORD` in `.env`, and `APP_URL=https://ohmclasses.in`. To change the logo, replace `web/logo.svg` and rebuild.
 
 **Stack:** React, TypeScript, Tailwind CSS, Express, PostgreSQL. Logins use revocable server-side sessions in HttpOnly cookies (instead of JWT).
 
@@ -23,7 +23,7 @@ This setup is only for trying the app on one computer. For students to use it, f
 4. Once: `docker compose run --rm -e CREDENTIALS_FILE=/data/credentials.csv app npm run seed`
 5. `docker compose cp app:/data/credentials.csv .`, then `docker compose exec app rm /data/credentials.csv`
 
-The seed creates 1 admin, 5 teachers, 100 students and 3 demo courses. Delete or unpublish the demo content before launch.
+The seed creates only the admin. Set `SEED_DEMO=1` if you want demo teachers, students and courses.
 
 ## Without Docker (Node 22 and PostgreSQL)
     npm install && npm run build

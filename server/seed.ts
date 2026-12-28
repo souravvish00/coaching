@@ -15,6 +15,7 @@ async function main() {
   await many(`INSERT INTO users(role,name,email,password_hash) VALUES('admin','Super Admin',$1,$2)`, [email, hashPassword(password)]);
   if (process.env.ADMIN_FILE) writeFileSync(process.env.ADMIN_FILE,
     `Admin login\nEmail:    ${email}\nPassword: ${password}\nChange it under Profile after the first login.\n`, { mode: 0o600 });
+  if (!auto && process.env.SEED_DEMO !== '1') return console.log('Admin created');
   const rows = ['role,name,email,password'];
   const ids: Record<string, number[]> = { teacher: [], student: [] };
   for (const [role, count] of [['teacher', 5], ['student', 100]] as const) {
