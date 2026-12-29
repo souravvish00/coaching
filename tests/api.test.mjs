@@ -3,21 +3,36 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
-import { createHmac } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const port = 3999, base = `http://localhost:${port}/api`, storage = mkdtempSync(join(tmpdir(), 'store-'));
 const env = { ...process.env, PORT: String(port), STORAGE_DIR: storage, FILE_SECRET: 'x'.repeat(40), AUTH_LIMIT: '100',
-  SEED_DEMO: '1', ADMIN_EMAIL: 'admin@demo.example', ADMIN_PASSWORD: 'test-only-password', RAZORPAY_WEBHOOK_SECRET: 'whsec',
-  RAZORPAY_KEY_ID: 'rzp_test_x', RAZORPAY_KEY_SECRET: 'keysecret',
+  SEED_DEMO: '1', ADMIN_EMAIL: 'admin@demo.example', ADMIN_PASSWORD: 'test-only-password', PHONEPE_ENV: 'sandbox', PHONEPE_TEST_URL: 'http://localhost:3997/pp', PHONEPE_SANDBOX_CLIENT_ID: 'id', PHONEPE_SANDBOX_CLIENT_SECRET: 'secret',
+  PHONEPE_WEBHOOK_USERNAME: 'hook', PHONEPE_WEBHOOK_PASSWORD: 'hookpass',
   LIVEKIT_URL: 'ws://localhost:3997', LIVEKIT_API_KEY: 'devkey', LIVEKIT_API_SECRET: 's'.repeat(40),
   RESEND_URL: 'http://localhost:3997/emails', RESEND_API_KEY: 're_x', MAIL_FROM: 'a@demo.example', APP_URL: 'http://localhost:3999' };
 const TSX = process.env.TSX || resolve('node_modules/.bin/tsx');
 let server;
 const outbound = [];
-const fake = createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { outbound.push({ url: req.url, body: JSON.parse(b) }); res.end('{}'); }); });
+// Stands in for PhonePe (and LiveKit / Resend). states[ref] is what "PhonePe" says about an order or refund.
+const states = {}, amounts = {};
+let payDown = false;
+const fake = createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => {
+  const body = req.headers['content-type']?.includes('json') && b ? JSON.parse(b) : Object.fromEntries(new URLSearchParams(b));
+  outbound.push({ url: req.url, body, auth: req.headers.authorization });
+  const send = (d, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(d)); };
+  if (req.url === '/pp/token') return send({ access_token: 'tok', expires_at: Math.floor(Date.now() / 1000) + 3600 });
+  if (req.url === '/pp/checkout/v2/pay') { if (payDown) return send({}, 500); amounts[body.merchantOrderId] = body.amount; return send({ state: 'PENDING', redirectUrl: 'https://pay.example/' + body.merchantOrderId }); }
+  let m = req.url.match(/^\/pp\/checkout\/v2\/order\/([^/]+)\/status/);
+  if (m) { const s = states[m[1]] || { state: 'PENDING' }; return send({ orderId: 'PP' + m[1], amount: amounts[m[1]], ...s, paymentDetails: [{ state: s.state, transactionId: 'TXN_' + m[1], paymentMode: 'UPI_QR' }] }); }
+  if (req.url === '/pp/payments/v2/refund') return send({ state: 'PENDING' });
+  m = req.url.match(/^\/pp\/payments\/v2\/refund\/([^/]+)\/status/);
+  if (m) return send(states[m[1]] || { state: 'PENDING' });
+  send({});
+}); });
 
 async function call(cookie, method, path, body, headers = {}) {
   const raw = Buffer.isBuffer(body);
@@ -102,17 +117,122 @@ test('end to end', async (t) => {
     assert.equal((await call(teacher, 'POST', `/attempts/${a.attempt_id}/grade`, { awarded: { 3: 9 } })).status, 400);
     assert.deepEqual((await call(teacher, 'POST', `/attempts/${a.attempt_id}/grade`, { awarded: { 3: 4 } })).data, { score: 8.5, pending: false });
   });
-  await t.test('payments: signed webhook enrols once', async () => {
-    assert.equal((await call(student, 'POST', '/payments/verify', { razorpay_order_id: 'nope', razorpay_payment_id: 'p', razorpay_signature: 'bad' })).status, 400);
-    const body = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_1', order_id: 'order_1' } } } });
-    assert.equal((await call('', 'POST', '/payments/webhook', body, { 'x-razorpay-signature': 'bad' })).status, 400);
-    if (process.env.PSQL_URL) {
-      execFileSync('psql', [process.env.PSQL_URL, '-qc', "INSERT INTO orders(user_id,batch_id,amount,rzp_order_id) SELECT id,2,2499,'order_1' FROM users WHERE email='student1@demo.example'"]);
-      const sig = createHmac('sha256', 'whsec').update(body).digest('hex');
-      for (let i = 0; i < 2; i++) assert.equal((await call('', 'POST', '/payments/webhook', body, { 'x-razorpay-signature': sig })).status, 200);
-      assert.equal((await call(student, 'GET', '/batches/2')).status, 200);
-      assert.equal((await call(student, 'GET', '/payments')).data.filter((p) => p.status === 'paid').length, 1);
-    }
+  const hook = createHash('sha256').update('hook:hookpass').digest('hex');
+  const webhook = (ref, auth = hook, event = 'checkout.order.completed') => call('', 'POST', '/payments/phonepe/webhook',
+    { event, payload: { merchantOrderId: ref, merchantRefundId: ref, state: 'COMPLETED' } }, { authorization: auth });
+  const refOf = (url) => url.split('/').pop();
+  const mine = async (who, ref) => (await call(who, 'GET', '/payments')).data.find((p) => p.order_ref === ref);
+
+  await t.test('PhonePe: only a verified payment enrols, and only once', async () => {
+    const buyer = await login('new@demo.example', 'password123');
+    const courses = (await call('', 'GET', '/courses')).data, c2 = courses.find((c) => c.batch_id === 2);
+    const first = await call(buyer, 'POST', `/checkout/${c2.batch_id}`, { amount: 1 });
+    assert.equal(first.status, 200, JSON.stringify(first.data));
+    const ref = refOf(first.data.redirect);
+    assert.match(ref, /^OHM_\w+$/); assert.ok(ref.length <= 63);
+    assert.equal(amounts[ref], c2.final_price * 100, 'amount comes from the server');
+    assert.equal(outbound.find((o) => o.url === '/pp/checkout/v2/pay').auth, 'O-Bearer tok');
+    assert.equal(refOf((await call(buyer, 'POST', `/checkout/${c2.batch_id}`, {})).data.redirect), ref, 'second click reuses the pending order');
+    assert.equal((await webhook(ref, 'wrong')).status, 401);
+    assert.equal((await webhook(ref)).status, 200);
+    assert.equal((await mine(buyer, ref)).status, 'created', 'webhook body is not trusted; PhonePe still says pending');
+    assert.equal((await call(buyer, 'GET', '/batches/2')).status, 403);
+    assert.equal((await call(student, 'GET', `/payments/status/${ref}`)).status, 404, 'someone else cannot see it');
+    states[ref] = { state: 'COMPLETED' };
+    await Promise.all([webhook(ref), webhook(ref), call(buyer, 'GET', `/payments/status/${ref}`)]);
+    assert.equal((await call(buyer, 'GET', '/batches/2')).status, 200);
+    const paid = await mine(buyer, ref);
+    assert.equal(paid.status, 'paid'); assert.equal(paid.payment_ref, 'TXN_' + ref);
+    assert.equal((await call(buyer, 'GET', '/notifications')).data.filter((n) => n.body.startsWith('Payment of')).length, 1);
+    assert.equal((await call(buyer, 'POST', `/checkout/${c2.batch_id}`, {})).status, 409);
+
+    const redirect = await fetch(base.replace('/api', `/payment-return?order=${ref}`), { redirect: 'manual' });
+    assert.equal(redirect.headers.get('location'), `/#/payment/${ref}`);
+
+    assert.equal((await call(buyer, 'POST', `/admin/payments/${paid.id}/refund`, {})).status, 403);
+    assert.equal((await call(admin, 'POST', `/admin/payments/${paid.id}/refund`, {})).data.status, 'refund_pending');
+    assert.equal((await call(admin, 'POST', `/admin/payments/${paid.id}/refund`, {})).status, 409);
+    assert.equal((await call(buyer, 'GET', '/batches/2')).status, 200, 'access stays until the refund completes');
+    states['RF_' + ref] = { state: 'COMPLETED' };
+    await webhook('RF_' + ref, hook, 'pg.refund.completed');
+    assert.equal((await mine(buyer, ref)).status, 'refunded');
+    assert.equal((await call(buyer, 'GET', '/batches/2')).status, 403);
+  });
+  await t.test('PhonePe: failed, wrong amount and unreachable gateway', async () => {
+    const buyer = await login('new@demo.example', 'password123');
+    let ref = refOf((await call(buyer, 'POST', '/checkout/2', {})).data.redirect);
+    states[ref] = { state: 'FAILED' };
+    assert.equal((await call(buyer, 'GET', `/payments/status/${ref}`)).data.status, 'failed');
+    ref = refOf((await call(buyer, 'POST', '/checkout/2', {})).data.redirect);
+    states[ref] = { state: 'COMPLETED', amount: 100 };
+    assert.equal((await call(buyer, 'GET', `/payments/status/${ref}`)).data.status, 'review');
+    assert.equal((await call(buyer, 'GET', '/batches/2')).status, 403);
+    payDown = true;
+    assert.equal((await call(buyer, 'POST', '/checkout/2', {})).status, 502);
+    payDown = false;
+    assert.equal((await call(buyer, 'GET', '/payments')).data[0].status, 'failed');
+  });
+  await t.test('offers, coupons, bundles, seat limits and requests', async () => {
+    const make = async (title, price) => (await call(admin, 'POST', '/admin/courses', { title, board: 'CBSE', class_level: '9', price })).data.id;
+    const a = await make('Offer A', 1000), b = await make('Offer B', 500);
+    for (const id of [a, b]) await call(admin, 'PATCH', `/admin/courses/${id}`, { published: true });
+    const get = async (id) => (await call('', 'GET', '/courses')).data.find((c) => c.id === id);
+    const offer = (await call(admin, 'POST', '/admin/offers', { name: 'Sale', percent: 20, course_id: a })).data;
+    assert.equal((await get(a)).final_price, 800); assert.equal((await get(b)).final_price, 500);
+    const old = await call(admin, 'POST', '/admin/offers', { name: 'Old', percent: 90, ends_at: '2020-01-01T00:00:00Z' });
+    assert.equal((await get(a)).final_price, 800, 'expired offer is ignored');
+    assert.equal((await call(admin, 'GET', '/admin/offers')).data.find((o) => o.id === old.data.id).state, 'expired');
+    await call(admin, 'PATCH', `/admin/offers/${offer.id}`, { active: false });
+    assert.equal((await get(a)).final_price, 1000);
+    await call(admin, 'PATCH', `/admin/offers/${offer.id}`, { active: true });
+    assert.equal((await call(student, 'POST', '/admin/offers', { name: 'x', percent: 50 })).status, 403);
+
+    const buyer = await who('student3'), second = await who('student4');
+    await call(admin, 'POST', '/admin/coupons', { code: 'ONEB', percent: 10, max_uses: 5, course_id: b });
+    const A = await get(a), B = await get(b);
+    assert.equal((await call(buyer, 'POST', `/quote/${A.batch_id}`, { coupon: 'ONEB' })).status, 400);
+    assert.equal((await call(buyer, 'POST', `/quote/${B.batch_id}`, { coupon: 'oneb' })).data.amount, 450);
+
+    const bundle = (await call(admin, 'POST', '/admin/bundles', { title: 'Both', price: 900, course_ids: [a, b] })).data;
+    assert.equal((await call(buyer, 'POST', `/checkout/bundle/${bundle.id}`, {})).status, 404, 'draft bundle');
+    await call(admin, 'PATCH', `/admin/bundles/${bundle.id}`, { published: true });
+    assert.equal((await call('', 'GET', '/bundles')).data[0].worth, 1300);
+    const ref = refOf((await call(buyer, 'POST', `/checkout/bundle/${bundle.id}`, {})).data.redirect);
+    states[ref] = { state: 'COMPLETED' };
+    await call(buyer, 'GET', `/payments/status/${ref}`);
+    assert.equal((await call(buyer, 'GET', `/batches/${A.batch_id}`)).status, 200);
+    assert.equal((await call(buyer, 'GET', `/batches/${B.batch_id}`)).status, 200);
+    const rev = (await call(admin, 'GET', '/admin/analytics')).data.revenue;
+    assert.equal(rev.find((r) => r.title === 'Offer A').revenue + rev.find((r) => r.title === 'Offer B').revenue, 900);
+
+    await call(admin, 'PATCH', `/admin/courses/${a}/details`, { enrol_limit: 1, category: 'School', duration: '3 months', start_date: '2027-01-01' });
+    assert.equal((await get(a)).closed, 'All seats are taken'); assert.equal((await get(a)).start_date, '2027-01-01');
+    assert.equal((await call(second, 'POST', `/checkout/${A.batch_id}`, {})).status, 409);
+
+    assert.equal((await call(second, 'POST', '/requests', { course_id: b })).status, 201);
+    assert.equal((await call(second, 'POST', '/requests', { course_id: b })).status, 409);
+    const req = (await call(admin, 'GET', '/admin/requests')).data[0];
+    assert.equal((await call(second, 'PATCH', `/admin/requests/${req.id}`, { status: 'approved' })).status, 403);
+    assert.equal((await call(admin, 'PATCH', `/admin/requests/${req.id}`, { status: 'approved' })).status, 200);
+    assert.equal((await call(second, 'GET', `/batches/${B.batch_id}`)).status, 200);
+  });
+  await t.test('profile, theme, student view and reports', async () => {
+    const me = await who('student5');
+    assert.equal((await call(me, 'PATCH', '/me', { name: 'New Name', phone: '9812345678' })).status, 200);
+    assert.equal((await call(me, 'PUT', '/me/theme', { theme: 'light' })).status, 200);
+    assert.equal((await call(me, 'PUT', '/me/theme', { theme: 'blue' })).status, 400);
+    const again = await who('student5'), u = (await call(again, 'GET', '/me')).data;
+    assert.equal(u.theme, 'light', 'kept after signing in again'); assert.equal(u.name, 'New Name');
+    const view = (await call(admin, 'GET', `/admin/users/${u.id}/profile`)).data;
+    assert.ok(view.user.last_login_at); assert.ok(Array.isArray(view.courses));
+    assert.equal((await call(me, 'GET', `/admin/users/${u.id}/profile`)).status, 403);
+    const stats = (await call(admin, 'GET', '/admin/analytics')).data.totals;
+    assert.ok(stats['Revenue (₹)'] > 0); assert.ok(stats['Failed transactions'] >= 2);
+    assert.equal((await call(admin, 'GET', '/admin/analytics?from=2000-01-01&to=2000-01-02')).data.totals['Revenue (₹)'], 0);
+    assert.equal((await call(admin, 'GET', '/admin/analytics?from=x')).status, 400);
+    for (const p of ['/admin/analytics', '/admin/export/payments.csv', '/admin/export/revenue.csv']) assert.equal((await call(me, 'GET', p)).status, 403, p);
+    assert.match((await call(admin, 'GET', '/admin/export/payments.csv')).data.toString(), /OHM_/);
+    assert.match((await call(admin, 'GET', '/admin/export/revenue.csv')).data.toString(), /Offer A/);
   });
   await t.test('live classes and attendance', async () => {
     const at = new Date(Date.now() + 3600000).toISOString(), body = { batch_id: 1, title: 'Algebra', subject: 'Mathematics', starts_at: at };
@@ -213,4 +333,12 @@ test('end to end', async (t) => {
     await call(admin, 'PATCH', `/admin/users/${id}`, { active: false });
     assert.equal((await call(student, 'GET', '/batches')).status, 401);
   });
+});
+
+test('registration creates a student only', async () => {
+  const r = await call('', 'POST', '/register', { name: 'Reg', email: 'reg@demo.example', phone: '9123456780', password: 'password123', role: 'admin' });
+  assert.ok(r.status < 300, JSON.stringify(r.data));
+  const c = await login('reg@demo.example', 'password123');
+  assert.equal((await call(c, 'GET', '/me')).data.role, 'student');
+  assert.equal((await call(c, 'GET', '/admin/analytics')).status, 403);
 });

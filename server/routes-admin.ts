@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { many, one } from './db';
+import { many, one, type Q } from './db';
+import { courses } from './pricing';
 import { auth, audit, fail, hashPassword } from './auth';
 
 export const admin = Router();
@@ -24,7 +25,7 @@ admin.get('/admin/stats', guard, async (_q, res) => {
     (SELECT coalesce(sum(amount),0)::int FROM orders WHERE status='paid') AS revenue`));
 });
 admin.get('/admin/users', guard, async (_q, res) => {
-  res.json(await many(`SELECT id,role,name,email,phone,active FROM users WHERE role<>'admin' ORDER BY role DESC,id`));
+  res.json(await many(`SELECT id,role,name,email,phone,active,created_at,last_login_at FROM users WHERE role<>'admin' ORDER BY role DESC,id`));
 });
 admin.post('/admin/users', guard, async (req: any, res) => {
   const u = await createUser(req.body, req.body.role);
@@ -55,7 +56,7 @@ admin.patch('/admin/users/:id', guard, async (req: any, res) => {
   res.json({ ok: true });
 });
 
-admin.get('/admin/courses', guard, async (_q, res) => res.json(await many('SELECT c.*, (SELECT min(id) FROM batches b WHERE b.course_id=c.id) AS batch_id FROM courses c ORDER BY id')));
+admin.get('/admin/courses', guard, async (_q, res) => res.json(await courses('true')));
 admin.post('/admin/courses', guard, async (req: any, res) => {
   const d = req.body;
   const c = await one(`INSERT INTO courses(title,board,class_level,description,price,offer_price,validity_days,published)
@@ -88,12 +89,12 @@ admin.post('/admin/batches/:id/members', guard, async (req: any, res) => {
   await audit(req.user.id, 'batch.assign', `${u.id}->${batch}`);
   res.json({ ok: true });
 });
-export async function enrol(userId: number, batchId: number) {
-  const r = await one(`INSERT INTO enrolments(user_id,course_id,batch_id,expires_at)
-    SELECT $1::int, c.id, b.id, now() + make_interval(days => c.validity_days)
+export async function enrol(userId: number, batchId: number, orderId: number | null = null, q: Q = { many, one }) {
+  const r = await q.one(`INSERT INTO enrolments(user_id,course_id,batch_id,expires_at,order_id)
+    SELECT $1::int, c.id, b.id, now() + make_interval(days => c.validity_days), $3::int
     FROM batches b JOIN courses c ON c.id=b.course_id WHERE b.id=$2
-    ON CONFLICT(user_id,course_id) DO UPDATE SET batch_id=excluded.batch_id, expires_at=excluded.expires_at
-    RETURNING batch_id`, [userId, batchId]);
+    ON CONFLICT(user_id,course_id) DO UPDATE SET batch_id=excluded.batch_id, expires_at=excluded.expires_at, order_id=coalesce(excluded.order_id, enrolments.order_id)
+    RETURNING batch_id`, [userId, batchId, orderId]);
   if (!r) fail(404, 'Batch not found');
 }
 admin.get('/admin/audit', guard, async (_q, res) => res.json(await many(

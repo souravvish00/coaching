@@ -30,7 +30,7 @@ export async function endSession(req: any, res: any) {
 }
 export async function currentUser(req: any) {
   const t = cookie(req);
-  return t ? one(`SELECT u.id,u.role,u.name,u.email,u.phone FROM sessions s JOIN users u ON u.id=s.user_id
+  return t ? one(`SELECT u.id,u.role,u.name,u.email,u.phone,u.theme FROM sessions s JOIN users u ON u.id=s.user_id
     WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active`, [sha(t)]) : undefined;
 }
 /** Route guard: auth() = any signed-in user, auth('admin','teacher') = those roles only. */

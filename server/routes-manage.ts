@@ -20,6 +20,26 @@ manage.put('/admin/courses/:id', guard, async (req: any, res) => {
   await audit(req.user.id, 'course.edit', req.params.id);
   res.json({ ok: true });
 });
+// Details beyond title and price. Only the fields that are sent are changed.
+manage.patch('/admin/courses/:id/details', guard, async (req: any, res) => {
+  const d = req.body, cid = id(req.params.id);
+  for (const k of ['category', 'subjects', 'duration', 'eligibility', 'prerequisites']) {
+    if (typeof d[k] === 'string') await many(`UPDATE courses SET ${k}=$1 WHERE id=$2`, [d[k].slice(0, 4000), cid]);
+  }
+  for (const k of ['start_date', 'end_date']) {
+    if (typeof d[k] !== 'string') continue;
+    if (d[k] && !/^\d{4}-\d{2}-\d{2}$/.test(d[k])) fail(400, 'Invalid date');
+    await many(`UPDATE courses SET ${k}=$1 WHERE id=$2`, [d[k] || null, cid]);
+  }
+  if (d.enrol_limit !== undefined) {
+    const n = d.enrol_limit === '' || d.enrol_limit === null ? null : Number(d.enrol_limit);
+    if (n !== null && !(Number.isInteger(n) && n > 0)) fail(400, 'Seat limit must be a positive number');
+    await many('UPDATE courses SET enrol_limit=$1 WHERE id=$2', [n, cid]);
+  }
+  if (typeof d.enrol_open === 'boolean') await many('UPDATE courses SET enrol_open=$1 WHERE id=$2', [d.enrol_open, cid]);
+  await audit(req.user.id, 'course.details', cid);
+  res.json({ ok: true });
+});
 manage.delete('/admin/courses/:id', guard, async (req: any, res) => {
   // Removes the course's empty batches too; a batch with students or content still blocks the delete.
   await many('WITH b AS (DELETE FROM batches WHERE course_id=$1) DELETE FROM courses WHERE id=$1', [id(req.params.id)]);
@@ -80,23 +100,15 @@ manage.get('/admin/coupons', guard, async (_q, res) => res.json(await many('SELE
 manage.post('/admin/coupons', guard, async (req: any, res) => {
   const percent = Number(req.body.percent), max = Number(req.body.max_uses);
   if (!Number.isInteger(percent) || percent < 1 || percent > 100 || !Number.isInteger(max) || max < 1) fail(400, 'Percent must be 1 to 100 and uses at least 1');
-  await many('INSERT INTO coupons(code,percent,max_uses,expires_at) VALUES($1,$2,$3,$4)',
-    [text(req.body.code, 'Code').toUpperCase(), percent, max, req.body.expires_at ? new Date(`${req.body.expires_at}T23:59:59+05:30`) : null]);
+  const day = (v: string, time: string) => (v ? new Date(`${v}T${time}+05:30`) : null);
+  await many('INSERT INTO coupons(code,percent,max_uses,expires_at,starts_at,course_id) VALUES($1,$2,$3,$4,$5,$6)',
+    [text(req.body.code, 'Code').toUpperCase(), percent, max, day(req.body.expires_at, '23:59:59'), day(req.body.starts_at, '00:00:00'), id(req.body.course_id) || null]);
   res.status(201).json({ ok: true });
 });
 manage.patch('/admin/coupons/:code', guard, async (req: any, res) => {
   await many('UPDATE coupons SET active=$1 WHERE code=$2', [!!req.body.active, req.params.code]);
   res.json({ ok: true });
 });
-// Records the refund and removes access. The money itself is returned from the Razorpay dashboard.
-manage.post('/admin/payments/:id/refunded', guard, async (req: any, res) => {
-  const o = await one(`UPDATE orders SET status='refunded' WHERE id=$1 AND status='paid' RETURNING user_id,batch_id`, [id(req.params.id)]);
-  if (!o) fail(409, 'Only a paid order can be refunded');
-  await many('DELETE FROM enrolments WHERE user_id=$1 AND batch_id=$2', [o.user_id, o.batch_id]);
-  await audit(req.user.id, 'payment.refund', req.params.id);
-  res.json({ ok: true });
-});
-
 // ---- Notifications ----
 manage.get('/notifications', auth(), async (req: any, res) => res.json(await many(
   'SELECT id,body,read,created_at FROM notifications WHERE user_id=$1 ORDER BY id DESC LIMIT 100', [req.user.id])));
@@ -116,7 +128,7 @@ manage.post('/admin/notify', guard, async (req: any, res) => {
 export const DEFAULTS: Record<string, string> = {
   site_name: 'Ohm Classes', headline: 'Learn every chapter. Walk into the exam ready.',
   subtitle: 'Notes, recorded lessons and timed tests for Class 8–10, JAC and CBSE.',
-  about: '', contact: '', faq: '', testimonials: '', boards: 'CBSE, JAC', classes: '8, 9, 10', subjects: 'Mathematics, Science, English, Hindi, Social Science',
+  about: '', contact: '', faq: '', testimonials: '', boards: 'CBSE, JAC', categories: 'School, Board exam, Crash course', privacy: '', terms: '', refunds: '', classes: '8, 9, 10', subjects: 'Mathematics, Science, English, Hindi, Social Science',
 };
 manage.get('/settings', async (_q, res) => {
   const rows = await many('SELECT key,value FROM settings');
@@ -124,7 +136,7 @@ manage.get('/settings', async (_q, res) => {
 });
 manage.put('/admin/settings', guard, async (req: any, res) => {
   for (const key of Object.keys(DEFAULTS)) {
-    if (typeof req.body[key] === 'string') await many('INSERT INTO settings VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [key, req.body[key].slice(0, 4000)]);
+    if (typeof req.body[key] === 'string') await many('INSERT INTO settings VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [key, req.body[key].slice(0, ['privacy', 'terms', 'refunds'].includes(key) ? 30000 : 4000)]);
   }
   await audit(req.user.id, 'settings.update', 'website');
   res.json({ ok: true });
@@ -134,7 +146,7 @@ manage.put('/admin/settings', guard, async (req: any, res) => {
 manage.get('/admin/reports', guard, async (_q, res) => res.json({
   courses: await many(`SELECT c.title,
     (SELECT count(*)::int FROM enrolments e WHERE e.course_id=c.id) AS students,
-    (SELECT coalesce(sum(o.amount),0)::int FROM orders o JOIN batches b ON b.id=o.batch_id WHERE b.course_id=c.id AND o.status='paid') AS revenue
+    (SELECT coalesce(sum(i.amount),0)::int FROM order_items i JOIN orders o ON o.id=i.order_id WHERE i.course_id=c.id AND o.status='paid') AS revenue
     FROM courses c ORDER BY c.id`),
   tests: await many(`SELECT t.title, count(a.id)::int AS submissions, round(avg(a.score)::numeric,1)::float8 AS average
     FROM tests t LEFT JOIN attempts a ON a.test_id=t.id AND a.submitted_at IS NOT NULL GROUP BY t.id ORDER BY t.id`),

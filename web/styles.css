@@ -1,7 +1,20 @@
 @import "tailwindcss";
 @theme {
-  --color-white: #121212;
+  --color-white: #ffffff;
   --color-coral: #ffc83d;
+  --color-coral-dark: #7a5800;
+  --color-peach: #fff0c2;
+  --color-cream: #fffaf0;
+  --color-ink: #1f1d18;
+  --color-muted: #5f5c52;
+  --color-line: #e8dfc8;
+  --color-good: #17703d;
+  --color-bad: #b9252b;
+}
+:root { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-white: #121212;
   --color-coral-dark: #ffd874;
   --color-peach: #2b2410;
   --color-cream: #000000;
@@ -23,9 +36,9 @@
   .btn2 { @apply inline-block cursor-pointer rounded-xl border border-line bg-white px-4 py-2 font-semibold transition hover:bg-peach; }
   .card { @apply rounded-2xl border border-line bg-white p-5 shadow-sm; }
 }
-@layer base { :root { color-scheme: dark; } html { scroll-behavior: smooth; } }
+@layer base { html { scroll-behavior: smooth; } }
 @supports (animation-timeline: view()) { @media (prefers-reduced-motion: no-preference) {
   main section, main article { animation: rise both ease-out; animation-timeline: view(); animation-range: entry 0% entry 35%; }
 } }
 @keyframes rise { from { opacity: .2; transform: translateY(40px) scale(.97); } }
-@media print { :root { color-scheme: light; } body { background: #fff; color: #000; } }
+@media print { :root, :root[data-theme="dark"] { color-scheme: light; --color-white: #fff; --color-peach: #fff0c2; --color-ink: #000; --color-muted: #444; --color-line: #ccc; --color-coral-dark: #7a5800; } body { background: #fff; color: #000; } }

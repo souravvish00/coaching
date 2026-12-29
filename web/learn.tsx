@@ -9,6 +9,8 @@ export function Home({ user }: any) {
   return <div className="grid gap-4"><h1>Welcome, {user.name}</h1><Note error={error} />
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{data && Object.entries(data.cards).map(([k, v]: any) =>
       <div key={k} className="card"><p className="text-sm text-muted">{k}</p><p className="text-2xl font-bold">{v}</p></div>)}</div>
+    {data?.courses?.length > 0 && <div className="card grid gap-3"><h2>My progress</h2>{data.courses.map((c: any) => <label key={c.batch_id} className="grid gap-1 text-sm">
+      {c.title}: {c.done} of {c.total} completed<progress className="h-2 w-full accent-coral" value={c.done} max={c.total || 1} /></label>)}</div>}
     <h2>My batches</h2>
     <div className="grid gap-4 sm:grid-cols-2">{batches.data?.map((b: any) =>
       <a key={b.id} href={`#/batch/${b.id}`} className="card hover:bg-peach"><p className="text-sm text-coral-dark">{b.board} · Class {b.class_level}</p><h3 className="font-bold">{b.title}</h3><p className="text-muted">{b.name}</p></a>)}</div>

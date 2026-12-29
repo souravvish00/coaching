@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, useData, Note, Form, Field, Table } from './ui';
+import { api, useData, Note, Form, Field, Table, toast } from './ui';
 import { local } from './live';
 
 const CHUNK = 5 * 1024 * 1024;
@@ -59,6 +59,8 @@ export function Viewer({ m, student, close }: { m: any; student: boolean; close:
     </> : data.mime.startsWith('image/') ? <img src={data.url} alt={m.title} />
       : data.mime === 'application/pdf' ? <><iframe title={m.title} src={data.url} className="h-[70vh] w-full" /><a className="underline" href={data.url} target="_blank">Open PDF in a new tab</a></>
       : <p>This file type opens in an app on your device.</p>)}
+    {student && data && !data.mime.startsWith('video/') && <button className="btn justify-self-start"
+      onClick={() => api(`/materials/${m.id}/progress`, 'POST', { seconds: 0, completed: true }).then(() => toast('Marked as completed'))}>Mark as completed</button>}
     {data && (data.downloadable || !/^(video|image)|pdf/.test(data.mime)) && <a className="btn2 justify-self-start" href={data.url} download>Download</a>}
   </div>;
 }

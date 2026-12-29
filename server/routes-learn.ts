@@ -7,6 +7,7 @@ import { auth, audit, fail, requireBatch, hashPassword, sha } from './auth';
 import { notifyBatch, notifyUser, staffScope } from './notify';
 import { DIR, TYPES } from './routes-content';
 import { grade } from './routes-tests';
+import { completion } from './routes-shop';
 
 export const learn = Router();
 const guard = auth('admin'), staff = auth('admin', 'teacher'), student = auth('student');
@@ -167,6 +168,7 @@ learn.get('/overview', auth(), async (req: any, res) => {
   const { videos, ...shown } = cards;
   res.json({
     cards: { ...shown, 'Progress (%)': videos ? Math.round(100 * shown['Completed lectures'] / videos) : 0 },
+    courses: await completion(u.id),
     recent: await many(`SELECT id,title,subject,batch_id,mime FROM materials WHERE published AND batch_id IN ${mine} ORDER BY id DESC LIMIT 6`, [u.id]),
   });
 });

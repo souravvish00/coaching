@@ -1,18 +1,19 @@
 import { useState } from 'react';
-import { api, useData, Note, Form, Field, Table } from './ui';
+import { api, useData, Note, Form, Field, Table, toast } from './ui';
 import { Viewer, TestMaker, Results } from './batch';
 import { BatchSelect, when } from './live';
+import { StudentProfile } from './shop';
 
 const useAct = (load: () => void) => {
   const [msg, setMsg] = useState('');
-  return { msg, act: (p: Promise<any>) => p.then(() => { setMsg(''); load(); }, (e) => setMsg(e.message)) };
+  return { msg, act: (p: Promise<any>) => p.then(() => { setMsg(''); toast('Done'); load(); }, (e) => setMsg(e.message)) };
 };
 const Danger = ({ q, onYes, children }: any) => <button className="btn2 text-bad" onClick={() => confirm(q) && onYes()}>{children}</button>;
 
 export function People({ role }: { role: 'teacher' | 'student' }) {
   const { data, error, load } = useData('/admin/users'), { msg, act } = useAct(load);
-  const [edit, setEdit] = useState<any>(null), [report, setReport] = useState<string[]>([]), [q, setQ] = useState('');
-  const list = (data || []).filter((u: any) => u.role === role && `${u.name} ${u.email} ${u.phone}`.toLowerCase().includes(q.toLowerCase()));
+  const [edit, setEdit] = useState<any>(null), [report, setReport] = useState<string[]>([]), [q, setQ] = useState(''), [view, setView] = useState(0), [state, setState] = useState('');
+  const list = (data || []).filter((u: any) => u.role === role && (!state || String(u.active) === state) && `${u.name} ${u.email} ${u.phone}`.toLowerCase().includes(q.toLowerCase()));
   const title = role === 'teacher' ? 'Teachers' : 'Students';
   return <div className="grid gap-4"><h1>{title}</h1><Note error={error || msg} />
     <div className="grid gap-4 lg:grid-cols-2">
@@ -30,8 +31,10 @@ export function People({ role }: { role: 'teacher' | 'student' }) {
         <a className="btn2 text-center" href="/api/admin/export/students.csv">Download student list (CSV)</a></div>}
     </div>
     <input aria-label={`Search ${title}`} placeholder="Search by name, email or mobile" value={q} onChange={(e) => setQ(e.target.value)} />
-    <Table head={['Reg. no.', 'Name', 'Email', 'Mobile', 'Status', 'Actions']} rows={list.map((u: any) => [u.id, u.name, u.email, u.phone || '—', u.active ? 'Active' : 'Deactivated',
-      <div className="flex flex-wrap gap-2"><button className="btn2" onClick={() => setEdit(u)}>Edit</button>
+    <select aria-label="Account status" value={state} onChange={(e) => setState(e.target.value)}><option value="">All accounts</option><option value="true">Active</option><option value="false">Deactivated</option></select>
+    {view > 0 && <StudentProfile key={view} id={view} close={() => setView(0)} />}
+    <Table head={['Reg. no.', 'Name', 'Email', 'Mobile', 'Status', 'Actions']} rows={data && list.map((u: any) => [u.id, u.name, u.email, u.phone || '—', u.active ? 'Active' : 'Deactivated',
+      <div className="flex flex-wrap gap-2">{role === 'student' && <button className="btn2" onClick={() => { setView(u.id); scrollTo(0, 0); }}>View</button>}<button className="btn2" onClick={() => setEdit(u)}>Edit</button>
         <button className="btn2" onClick={() => act(api(`/admin/users/${u.id}`, 'PATCH', { active: !u.active }))}>{u.active ? 'Deactivate' : 'Activate'}</button>
         <button className="btn2" onClick={() => { const p = prompt(`New password for ${u.name} (8+ characters)`); if (p) act(api(`/admin/users/${u.id}`, 'PATCH', { password: p })); }}>Reset password</button></div>])} />
   </div>;
@@ -47,25 +50,43 @@ export function Courses() {
   return <div className="grid gap-4"><h1>Courses</h1><Note error={error || msg} />
     <div className="card"><h2 className="mb-2">{edit ? `Edit ${edit.title}` : 'New course'}</h2>
       <Form key={edit?.id || 'new'} submit={edit ? 'Save course' : 'Create course'} onSubmit={async (v) => {
-        await api(edit ? `/admin/courses/${edit.id}` : '/admin/courses', edit ? 'PUT' : 'POST', { ...v, price: +v.price,
-          offer_price: v.offer_price === '' ? '' : +v.offer_price, validity_days: +v.validity_days }); setEdit(null); load(); }}>
+        const saved = await api(edit ? `/admin/courses/${edit.id}` : '/admin/courses', edit ? 'PUT' : 'POST', { ...v, price: +v.price,
+          offer_price: v.offer_price === '' ? '' : +v.offer_price, validity_days: +v.validity_days });
+        await api(`/admin/courses/${edit?.id || saved.id}/details`, 'PATCH', { category: v.category, subjects: v.subjects, duration: v.duration, start_date: v.start_date,
+          end_date: v.end_date, eligibility: v.eligibility, prerequisites: v.prerequisites, enrol_limit: v.enrol_limit, enrol_open: v.enrol_open === 'on' });
+        setEdit(null); load(); }}>
         <div className="grid gap-3 sm:grid-cols-3"><Field label="Title" name="title" defaultValue={edit?.title} />{choose('board', 'Board', 'boards')}{choose('class_level', 'Class', 'classes')}
-          <Field label="Price (₹)" name="price" type="number" min={0} defaultValue={edit?.price} />
-          <Field label="Offer price (₹)" name="offer_price" type="number" min={0} required={false} defaultValue={edit?.offer_price ?? ''} />
+          <Field label="Original price (₹)" name="price" type="number" min={0} defaultValue={edit?.price} />
+          <Field label="Selling price (₹, optional)" name="offer_price" type="number" min={0} required={false} defaultValue={edit?.offer_price ?? ''} />
+          <label className="grid gap-1 text-sm font-medium">Or set discount %<input type="number" min={0} max={100} onChange={(e) => {
+            const f = e.target.form!, price = +(f.elements.namedItem('price') as HTMLInputElement).value;
+            (f.elements.namedItem('offer_price') as HTMLInputElement).value = e.target.value ? String(Math.round(price * (100 - +e.target.value) / 100)) : ''; }} /></label>
+          {choose('category', 'Category', 'categories')}
+          <Field label="Subjects" name="subjects" required={false} defaultValue={edit?.subjects} />
+          <Field label="Duration (e.g. 6 months)" name="duration" required={false} defaultValue={edit?.duration} />
+          <Field label="Start date" name="start_date" type="date" required={false} defaultValue={edit?.start_date || ''} />
+          <Field label="End date (enrolment closes after it)" name="end_date" type="date" required={false} defaultValue={edit?.end_date || ''} />
+          <Field label="Seat limit (optional)" name="enrol_limit" type="number" min={1} required={false} defaultValue={edit?.enrol_limit ?? ''} />
+          <Field label="Eligibility" name="eligibility" required={false} defaultValue={edit?.eligibility} />
+          <Field label="Prerequisites" name="prerequisites" required={false} defaultValue={edit?.prerequisites} />
           <Field label="Validity (days)" name="validity_days" type="number" min={1} defaultValue={edit?.validity_days ?? 365} /></div>
         <Field label="Description" name="description" required={false} defaultValue={edit?.description} />
+        <label className="flex gap-2 text-sm"><input type="checkbox" name="enrol_open" defaultChecked={edit ? edit.enrol_open : true} /> Open for enrolment</label>
         {edit && <><label className="grid gap-1 text-sm font-medium">Syllabus<textarea name="syllabus" rows={4} defaultValue={edit.syllabus} /></label>
           <label className="flex gap-2 text-sm"><input type="checkbox" name="archived" defaultChecked={edit.archived} /> Archived (hidden from the website)</label></>}
       </Form>{edit && <><label className="mt-3 grid gap-1 text-sm font-medium">Course image (PNG, JPG or WebP, up to 2 MB)
         <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0];
           if (f) act(api(`/admin/courses/${edit.id}/thumbnail?filename=${encodeURIComponent(f.name)}`, 'PUT', f)); }} /></label>
+        <label className="mt-3 grid gap-1 text-sm font-medium">Course banner, shown on the course page (up to 4 MB)
+          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0];
+            if (f) act(api(`/admin/courses/${edit.id}/banner?filename=${encodeURIComponent(f.name)}`, 'PUT', f)); }} /></label>
         <button className="btn2 mt-2" onClick={() => setEdit(null)}>Cancel editing</button></>}</div>
-    <Table head={['Course', 'Board', 'Class', 'Price', 'Status', 'Actions']} rows={(data || []).map((c: any) => [c.title, c.board, c.class_level, `₹${c.offer_price ?? c.price}`,
+    <Table head={['Course', 'Board', 'Class', 'Price', 'Status', 'Actions']} rows={data?.map((c: any) => [c.title, c.board, c.class_level, `₹${c.final_price}${c.discount ? ` (${c.discount}% off)` : ''}`,
       c.archived ? 'Archived' : c.published ? 'Published' : 'Draft',
       <div className="flex flex-wrap gap-2"><button className="btn2" onClick={() => setEdit(c)}>Edit</button>
         {c.batch_id && <><a className="btn" href={`#/batch/${c.batch_id}`}>Upload video, PDF, PPT</a><a className="btn2" href="#/classes">Go live</a></>}
         {!c.archived && <button className="btn2" onClick={() => act(api(`/admin/courses/${c.id}`, 'PATCH', { published: !c.published }))}>{c.published ? 'Unpublish' : 'Publish'}</button>}
-        <Danger q="Delete this course? Only courses without batches can be deleted." onYes={() => act(api(`/admin/courses/${c.id}`, 'DELETE'))}>Delete</Danger></div>])} />
+        <Danger q="Delete this course? A course with students, content or payments cannot be deleted; archive it instead." onYes={() => act(api(`/admin/courses/${c.id}`, 'DELETE'))}>Delete</Danger></div>])} />
   </div>;
 }
 
@@ -80,7 +101,7 @@ export function BatchesAdmin() {
       <div className="card"><h2 className="mb-2">Assign teacher or enrol student</h2><Form submit="Assign" onSubmit={async (v) => { await api(`/admin/batches/${v.batch_id}/members`, 'POST', v); load(); setOpen(null); }}>
         <BatchSelect list={data} /><Field label="Their email" name="email" type="email" /></Form></div>
     </div>
-    <Table head={['Course', 'Batch', 'Teachers', 'Students', 'Actions']} rows={(data || []).map((b: any) => [b.title, b.name, b.teachers || '—', b.students,
+    <Table head={['Course', 'Batch', 'Teachers', 'Students', 'Actions']} rows={data?.map((b: any) => [b.title, b.name, b.teachers || '—', b.students,
       <div className="flex flex-wrap gap-2"><a className="btn2" href={`#/batch/${b.id}`}>Open</a>
         <button className="btn2" onClick={() => setOpen(b)}>Members</button>
         <button className="btn2" onClick={() => { const name = prompt('Batch name', b.name); if (name) act(api(`/admin/batches/${b.id}`, 'PATCH', { name })); }}>Rename</button>
@@ -123,7 +144,7 @@ export function TestSeries() {
     {edit ? <><TestMaker key={edit.id} batch={edit.batch_id} test={edit} done={() => { setEdit(null); load(); }} /><button className="btn2" onClick={() => setEdit(null)}>Cancel editing</button></>
       : chosen && <TestMaker key={chosen} batch={chosen} done={load} />}
     {results && <Results key={results.id} test={results} close={() => setResults(null)} />}
-    <Table head={['Series', 'Test', 'Batch', 'Window', 'Submissions', 'Actions']} rows={(data || []).map((t: any) => [t.series || '—', t.title, `${t.course} · ${t.batch}`,
+    <Table head={['Series', 'Test', 'Batch', 'Window', 'Submissions', 'Actions']} rows={data?.map((t: any) => [t.series || '—', t.title, `${t.course} · ${t.batch}`,
       t.starts_at || t.ends_at ? `${t.starts_at ? when(t.starts_at) : 'now'} – ${t.ends_at ? when(t.ends_at) : 'open'}` : 'Always', t.submissions,
       <div className="flex flex-wrap gap-2"><button className="btn2" onClick={() => setResults(t)}>Results</button>
         <button className="btn2" onClick={() => api(`/tests/${t.id}`).then(setEdit)}>Edit</button>
@@ -132,40 +153,12 @@ export function TestSeries() {
   </div>;
 }
 
-export function Coupons() {
-  const { data, error, load } = useData('/admin/coupons'), { msg, act } = useAct(load);
-  return <div className="grid gap-4"><h1>Coupons and offers</h1><p className="text-muted">Course offer prices are set on the Courses page.</p><Note error={error || msg} />
-    <div className="card max-w-md"><Form submit="Create coupon" onSubmit={async (v) => { await api('/admin/coupons', 'POST', v); load(); }}>
-      <Field label="Code" name="code" /><Field label="Discount %" name="percent" type="number" min={1} max={100} />
-      <Field label="Maximum uses" name="max_uses" type="number" min={1} /><Field label="Last day (optional)" name="expires_at" type="date" required={false} /></Form></div>
-    <Table head={['Code', 'Discount', 'Used', 'Ends', 'Status']} rows={(data || []).map((c: any) => [c.code, `${c.percent}%`, `${c.used} / ${c.max_uses}`, c.expires_at ? when(c.expires_at) : '—',
-      <button className="btn2" onClick={() => act(api(`/admin/coupons/${c.code}`, 'PATCH', { active: !c.active }))}>{c.active ? 'Active · turn off' : 'Off · turn on'}</button>])} />
-  </div>;
-}
-export function Payments({ user }: any) {
-  const { data, error, load } = useData('/payments'), { msg, act } = useAct(load), [receipt, setReceipt] = useState<any>(null);
-  return <div className="grid gap-4"><h1>Payments</h1><Note error={error || msg} />
-    {receipt && <div className="card"><h2>Payment receipt #{receipt.id}</h2><p>{receipt.student}</p><p>{receipt.course}</p><p>₹{receipt.amount} paid on {when(receipt.created_at)}</p>
-      <div className="mt-2 flex gap-2 print:hidden"><button className="btn" onClick={() => print()}>Print or save as PDF</button><button className="btn2" onClick={() => setReceipt(null)}>Close</button></div></div>}
-    <Table head={['Date', 'Student', 'Course', 'Amount', 'Status', '']} rows={(data || []).map((p: any) => [when(p.created_at), p.student, p.course, `₹${p.amount}`, p.status,
-      p.status === 'paid' && <div className="flex gap-2"><button className="btn2" onClick={() => setReceipt(p)}>Receipt</button>
-        {user.role === 'admin' && <Danger q="Return the money in Razorpay first. Mark as refunded and remove course access?" onYes={() => act(api(`/admin/payments/${p.id}/refunded`, 'POST', {}))}>Mark refunded</Danger>}</div>])} />
-  </div>;
-}
 export function SendNotice() {
   const batches = useData('/batches');
   return <div className="card max-w-lg"><h1 className="mb-3">Send a notification</h1><Form submit="Send" onSubmit={(v) => api('/admin/notify', 'POST', v)}>
     <label className="grid gap-1 text-sm font-medium">To<select name="batch_id"><option value="">All teachers and students</option>
       {batches.data?.map((b: any) => <option key={b.id} value={b.id}>Students of {b.title} · {b.name}</option>)}</select></label>
     <textarea name="body" aria-label="Message" rows={4} maxLength={500} required /></Form></div>;
-}
-export function Reports() {
-  const { data, error } = useData('/admin/reports');
-  return <div className="grid gap-4"><h1>Reports</h1><Note error={error} />{data && <>
-    <h2>Courses</h2><Table head={['Course', 'Students', 'Revenue']} rows={data.courses.map((c: any) => [c.title, c.students, `₹${c.revenue}`])} />
-    <h2>Tests</h2><Table head={['Test', 'Submissions', 'Average score']} rows={data.tests.map((t: any) => [t.title, t.submissions, t.average ?? '—'])} />
-    <h2>Attendance</h2><Table head={['Student', 'Present', 'Percentage']} rows={data.attendance.map((a: any) => [a.name, `${a.present} of ${a.classes}`, `${Math.round(100 * a.present / a.classes)}%`])} />
-  </>}</div>;
 }
 export function Settings() {
   const { data } = useData('/settings');
@@ -176,6 +169,8 @@ export function Settings() {
       {field('site_name', 'Institute name')}{field('headline', 'Home page headline')}{field('subtitle', 'Home page subtitle')}
       {field('about', 'About us', true)}{field('faq', 'FAQ, one per line: Question | Answer', true)}
       {field('testimonials', 'Testimonials from real students, one per line: Name | What they said', true)}{field('contact', 'Contact details', true)}
-      {field('boards', 'Boards (comma separated)')}{field('classes', 'Classes (comma separated)')}{field('subjects', 'Subjects (comma separated)')}
+      {field('boards', 'Boards (comma separated)')}{field('categories', 'Course categories (comma separated)')}
+      {(['privacy', 'terms', 'refunds'] as const).map((k) => <label key={k} className="grid gap-1 text-sm font-medium">{{ privacy: 'Privacy policy', terms: 'Terms and conditions', refunds: 'Refund and cancellation policy' }[k]}
+          <textarea name={k} rows={5} defaultValue={data?.[k]} /></label>)}{field('classes', 'Classes (comma separated)')}{field('subjects', 'Subjects (comma separated)')}
     </Form>}</div>;
 }
