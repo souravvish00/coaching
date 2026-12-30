@@ -112,7 +112,8 @@ export function Home({ user, site }: any) {
     <section className="mx-auto max-w-3xl px-4 py-10"><h2>Frequently asked questions</h2>
       {(pairs(site.faq).length ? pairs(site.faq) : FAQ).map(([q, a]) => <details key={q} className="card mt-3"><summary className="cursor-pointer font-semibold">{q}</summary><p className="mt-2 text-muted">{a}</p></details>)}
     </section>
-    <footer className="border-t border-line bg-white p-6 text-center text-muted">{site.site_name} · {site.contact}</footer>
+    <footer className="border-t border-line bg-white px-4 py-3 text-center text-xs text-muted print:hidden">
+  © 2026 Ohm Classes. All Rights Reserved. | Powered by IAT</footer>
   </main>;
 }
 export function Forgot() {
