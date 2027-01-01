@@ -89,7 +89,7 @@ export async function createPayment(
   const phone = customer.customerPhone.replace(/\D/g, '');
   if (phone.length < 10 || phone.length > 15) throw new GatewayError(400, 'A valid student mobile number is required for online payment.');
 
-  const expiry = new Date(Date.now() + Math.max(300, seconds) * 1000).toISOString();
+  const safeExpirySeconds = Math.max(20 * 60,Math.min(seconds, 29 * 24 * 60 * 60));const expiry = new Date(Date.now() + safeExpirySeconds * 1000).toISOString();
   const data = await request<CashfreeOrder>('/orders', 'POST', {
     order_id: ref,
     order_amount: Number(rupees.toFixed(2)),
