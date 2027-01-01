@@ -14,7 +14,7 @@ const env = { ...process.env, PORT: String(port), STORAGE_DIR: storage, FILE_SEC
   PHONEPE_WEBHOOK_USERNAME: 'hook', PHONEPE_WEBHOOK_PASSWORD: 'hookpass',
   LIVEKIT_URL: 'ws://localhost:3997', LIVEKIT_API_KEY: 'devkey', LIVEKIT_API_SECRET: 's'.repeat(40),
   RESEND_URL: 'http://localhost:3997/emails', RESEND_API_KEY: 're_x', MAIL_FROM: 'a@demo.example', APP_URL: 'http://localhost:3999' };
-const TSX = process.env.TSX || resolve('node_modules/.bin/tsx');
+const TSX = resolve('node_modules/tsx/dist/cli.mjs');
 let server;
 const outbound = [];
 // Stands in for PhonePe (and LiveKit / Resend). states[ref] is what "PhonePe" says about an order or refund.
@@ -51,11 +51,23 @@ test.before(async () => {
   await new Promise((ok) => fake.listen(3997, ok));
   const had = existsSync('credentials.csv');
   assert.ok(!had, 'move credentials.csv away before testing');
-  execFileSync(TSX, ['server/seed.ts'], { env, stdio: 'inherit' });
+  execFileSync(
+  process.execPath,
+  [TSX, 'server/seed.ts'],
+  { env, stdio: 'inherit' }
+);
+
+server = spawn(
+  process.execPath,
+  [TSX, 'server/index.ts'],
+  { env, stdio: ['ignore', 'pipe', 'inherit'] }
+);
   server = spawn(TSX, ['server/index.ts'], { env, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((ok) => server.stdout.once('data', ok));
 });
-test.after(() => { fake.close(); server.kill(); rmSync(storage, { recursive: true, force: true }); rmSync('credentials.csv', { force: true }); });
+test.after(() => {
+  fake.close();
+  if (server) server.kill(); fake.close(); server.kill(); rmSync(storage, { recursive: true, force: true }); rmSync('credentials.csv', { force: true }); });
 
 test('end to end', async (t) => {
   const creds = Object.fromEntries(readFileSync('credentials.csv', 'utf8').trim().split('\n').slice(1).map((l) => { const c = l.split(','); return [c[2], c[3]]; }));
