@@ -1,67 +1,151 @@
 /**
- * PhonePe Payment Gateway, Standard Checkout v2 (OAuth client credentials).
- * https://developer.phonepe.com/payment-gateway/website-integration/standard-checkout/api-integration/api-integration-website
+ * Cashfree Payment Gateway - Hosted Web Checkout.
+ * Server-side API credentials are never sent to the browser.
+ * Docs: https://www.cashfree.com/docs/payments/online/web/redirect
  */
-import { createHash, timingSafeEqual } from 'node:crypto';
-import { fail } from './auth';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 function config() {
-  const env = process.env.PHONEPE_ENV === 'production' ? 'PRODUCTION' : 'SANDBOX';
-  const get = (k: string) => process.env[`PHONEPE_${env}_${k}`] || '';
-  const id = get('CLIENT_ID'), secret = get('CLIENT_SECRET'), version = get('CLIENT_VERSION') || '1';
+  const env = process.env.CASHFREE_ENV === 'production' ? 'PRODUCTION' : 'SANDBOX';
+  const id = process.env.CASHFREE_CLIENT_ID || '';
+  const secret = process.env.CASHFREE_CLIENT_SECRET || '';
   const app = (process.env.APP_URL || '').replace(/\/$/, '');
+  const apiVersion = process.env.CASHFREE_API_VERSION || '2025-01-01';
   if (!id || !secret || !app) return null;
-  // Overriding the address is for automated tests only and is ignored in production.
-  const test = process.env.NODE_ENV !== 'production' && process.env.PHONEPE_TEST_URL;
-  const auth = test ? `${test}/token` : env === 'PRODUCTION' ? 'https://api.phonepe.com/apis/identity-manager/v1/oauth/token'
-    : 'https://api-preprod.phonepe.com/apis/pg-sandbox/v1/oauth/token';
-  const pg = test || (env === 'PRODUCTION' ? 'https://api.phonepe.com/apis/pg' : 'https://api-preprod.phonepe.com/apis/pg-sandbox');
-  return { id, secret, version, app, auth, pg };
+  return {
+    env,
+    id,
+    secret,
+    app,
+    apiVersion,
+    base: env === 'PRODUCTION' ? 'https://api.cashfree.com/pg' : 'https://sandbox.cashfree.com/pg',
+  };
 }
+
 export const ready = () => !!config();
-const need = () => config() || fail(503, 'Online payment is not set up yet. Please contact the institute.');
+export const environment = () => config()?.env.toLowerCase() || 'sandbox';
 
-let token = { value: '', until: 0, key: '' };
-async function accessToken(c: NonNullable<ReturnType<typeof config>>) {
-  const key = c.auth + c.id;
-  if (token.key === key && Date.now() < token.until) return token.value;
-  const r = await fetch(c.auth, {
-    method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: c.id, client_version: c.version, client_secret: c.secret, grant_type: 'client_credentials' }),
-  });
-  const d: any = await r.json().catch(() => ({}));
-  if (!r.ok || !d.access_token) throw new GatewayError(r.status, 'PhonePe rejected the client ID or secret');
-  token = { key, value: d.access_token, until: d.expires_at * 1000 - 60_000 };
-  return token.value;
+export class GatewayError extends Error {
+  constructor(public http: number, message: string, public code = '') {
+    super(message);
+    this.name = 'GatewayError';
+  }
 }
-export class GatewayError extends Error { constructor(public http: number, message: string) { super(message); } }
 
-async function request(path: string, body?: object) {
-  const c = need()!;
-  const r = await fetch(c.pg + path, {
-    method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(15000),
-    headers: { 'Content-Type': 'application/json', Authorization: `O-Bearer ${await accessToken(c)}` },
-    body: body && JSON.stringify(body),
+const need = () => {
+  const c = config();
+  if (!c) throw new GatewayError(503, 'Cashfree payment is not configured. Please contact the institute.');
+  return c;
+};
+
+async function request<T = any>(path: string, method: 'GET' | 'POST', body?: object): Promise<T> {
+  const c = need();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    'x-api-version': c.apiVersion,
+    'x-client-id': c.id,
+    'x-client-secret': c.secret,
+  };
+  const response = await fetch(`${c.base}${path}`, {
+    method,
+    headers,
+    signal: AbortSignal.timeout(20000),
+    ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  if (r.status === 401) token.until = 0;
-  const d: any = await r.json().catch(() => ({}));
-  if (!r.ok) throw new GatewayError(r.status, `PhonePe request failed (${r.status} ${d.code || ''})`);
-  return d;
+  const data: any = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = String(data.message || data.error_description || `Cashfree request failed (${response.status})`);
+    throw new GatewayError(response.status, message, String(data.code || ''));
+  }
+  return data as T;
 }
-export const createPayment = (ref: string, rupees: number, seconds: number): Promise<{ redirectUrl: string }> => request('/checkout/v2/pay', {
-  merchantOrderId: ref, amount: rupees * 100, expireAfter: seconds,
-  paymentFlow: { type: 'PG_CHECKOUT', merchantUrls: { redirectUrl: `${need()!.app}/payment-return?order=${ref}` } },
-});
-export const orderStatus = (ref: string) => request(`/checkout/v2/order/${encodeURIComponent(ref)}/status?details=false`);
-export const startRefund = (refundRef: string, orderRef: string, rupees: number) =>
-  request('/payments/v2/refund', { merchantRefundId: refundRef, originalMerchantOrderId: orderRef, amount: rupees * 100 });
-export const refundStatus = (refundRef: string) => request(`/payments/v2/refund/${encodeURIComponent(refundRef)}/status`);
 
-/** Webhooks carry SHA256("username:password") as set in the PhonePe dashboard. */
-export function validWebhook(header: unknown) {
-  const u = process.env.PHONEPE_WEBHOOK_USERNAME, p = process.env.PHONEPE_WEBHOOK_PASSWORD;
-  if (!u || !p) return false;
-  const want = createHash('sha256').update(`${u}:${p}`).digest('hex');
-  const got = String(header || '').replace(/^SHA256\s*/i, '').trim().toLowerCase();
-  return got.length === want.length && timingSafeEqual(Buffer.from(got), Buffer.from(want));
+export interface CustomerDetails {
+  customerId: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+}
+
+export interface CashfreeOrder {
+  order_id: string;
+  cf_order_id: string;
+  order_status: string;
+  order_amount: number;
+  order_currency: string;
+  payment_session_id: string;
+}
+
+/** Create a Cashfree order and return the session token required by Cashfree Web Checkout. */
+export async function createPayment(
+  ref: string,
+  rupees: number,
+  seconds: number,
+  customer: CustomerDetails,
+): Promise<{ orderId: string; paymentSessionId: string }> {
+  const c = need();
+  if (!Number.isFinite(rupees) || rupees < 1) throw new GatewayError(400, 'Payment amount must be at least ₹1.');
+  const phone = customer.customerPhone.replace(/\D/g, '');
+  if (phone.length < 10 || phone.length > 15) throw new GatewayError(400, 'A valid student mobile number is required for online payment.');
+
+  const expiry = new Date(Date.now() + Math.max(300, seconds) * 1000).toISOString();
+  const data = await request<CashfreeOrder>('/orders', 'POST', {
+    order_id: ref,
+    order_amount: Number(rupees.toFixed(2)),
+    order_currency: 'INR',
+    customer_details: {
+      customer_id: String(customer.customerId).slice(0, 50),
+      customer_name: customer.customerName.slice(0, 100),
+      customer_email: customer.customerEmail.slice(0, 100),
+      customer_phone: phone,
+    },
+    order_meta: {
+      return_url: `${c.app}/payment-return?order=${encodeURIComponent(ref)}`,
+    },
+    order_expiry_time: expiry,
+    order_note: 'Ohm Classes course purchase',
+  });
+
+  if (!data.payment_session_id || data.order_id !== ref) {
+    throw new GatewayError(502, 'Cashfree did not return a valid payment session.');
+  }
+  return { orderId: data.order_id, paymentSessionId: data.payment_session_id };
+}
+
+export const orderStatus = (ref: string): Promise<CashfreeOrder> =>
+  request(`/orders/${encodeURIComponent(ref)}`, 'GET');
+
+export interface CashfreePaymentAttempt {
+  cf_payment_id: string | number;
+  payment_status: string;
+  payment_amount: number;
+  payment_currency: string;
+  payment_group?: string;
+  payment_message?: string;
+}
+
+export const paymentAttempts = (ref: string): Promise<CashfreePaymentAttempt[]> =>
+  request(`/orders/${encodeURIComponent(ref)}/payments`, 'GET');
+
+export async function startRefund(refundRef: string, orderRef: string, rupees: number) {
+  const refund = await request<any>(`/orders/${encodeURIComponent(orderRef)}/refunds`, 'POST', {
+    refund_id: refundRef,
+    refund_amount: Number(rupees.toFixed(2)),
+    refund_note: 'Refund initiated by Ohm Classes administrator',
+  });
+  return refund;
+}
+
+export const refundStatus = (refundRef: string, orderRef: string) =>
+  request<any>(`/orders/${encodeURIComponent(orderRef)}/refunds/${encodeURIComponent(refundRef)}`, 'GET');
+
+/** Cashfree signs timestamp + exact raw HTTP body using HMAC-SHA256, Base64. */
+export function validWebhook(signature: unknown, timestamp: unknown, rawBody: unknown) {
+  const c = config();
+  if (!c || typeof signature !== 'string' || typeof timestamp !== 'string' || typeof rawBody !== 'string' || !rawBody) return false;
+  const expected = createHmac('sha256', c.secret).update(`${timestamp}${rawBody}`, 'utf8').digest();
+  let received: Buffer;
+  try { received = Buffer.from(signature, 'base64'); } catch { return false; }
+  return received.length === expected.length && timingSafeEqual(received, expected);
 }

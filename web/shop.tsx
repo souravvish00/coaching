@@ -93,10 +93,12 @@ export function Payments({ user }: any) {
       <span className="text-xs">{p.order_ref}<br />{p.payment_ref}</span>,
       <div className="flex flex-wrap gap-2">
         {p.status === 'paid' && <button className="btn2" onClick={() => setReceipt(p)}>Receipt</button>}
-        {p.gateway === 'phonepe' && ['created', 'failed', 'refund_pending'].includes(p.status) && <a className="btn2" href={`#/payment/${p.order_ref}`}>Check status</a>}
-        {admin && ['paid', 'review'].includes(p.status) && <button className="btn2 text-bad" onClick={() => confirm(p.gateway === 'phonepe'
-          ? `Refund ₹${p.amount} to ${p.student} through PhonePe? Course access is removed when the refund completes.`
-          : 'This is an older payment. Return the money yourself first. Mark it refunded and remove access?') && act(api(`/admin/payments/${p.id}/refund`, 'POST', {}))}>Refund</button>}</div>])} />
+        {['phonepe', 'cashfree'].includes(p.gateway) && ['created', 'failed', 'refund_pending'].includes(p.status) && <a className="btn2" href={`#/payment/${p.order_ref}`}>Check status</a>}
+        {admin && ['paid', 'review'].includes(p.status) && <button className="btn2 text-bad" onClick={() => confirm(p.gateway === 'cashfree'
+          ? `Refund ₹${p.amount} to ${p.student} through Cashfree? Course access is removed when Cashfree confirms the refund.`
+          : p.gateway === 'phonepe'
+            ? `Refund ₹${p.amount} to ${p.student} through PhonePe? Course access is removed when the refund completes.`
+            : 'This is an older payment. Return the money yourself first. Mark it refunded and remove access?') && act(api(`/admin/payments/${p.id}/refund`, 'POST', {}))}>Refund</button>}</div>])} />
   </div>;
 }
 
@@ -111,7 +113,7 @@ export function PaymentResult({ id }: { id: string }) {
     return () => clearTimeout(timer);
   }, [id, tries]);
   const view: any = { paid: ['✅', 'Payment successful', 'Your course is open.'], failed: ['❌', 'Payment not completed', 'No course access was given. If money left your account, contact the institute with the order ID.'],
-    created: ['⏳', 'Payment pending', 'We are waiting for confirmation from PhonePe. You can leave this page; access opens by itself.'],
+    created: ['⏳', 'Payment pending', 'We are waiting for confirmation from the payment gateway. You can leave this page; access opens after verified payment.'],
     review: ['⚠️', 'Payment under review', 'The institute needs to check this payment.'], refunded: ['↩️', 'Payment refunded', ''], refund_pending: ['⏳', 'Refund in progress', ''] };
   const [icon, title, text] = view[p?.status] || ['⏳', 'Checking your payment…', ''];
   return <main className="mx-auto max-w-md px-4 py-12"><div className="card grid justify-items-center gap-3 text-center" role="status">

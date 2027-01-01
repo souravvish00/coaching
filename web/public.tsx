@@ -6,11 +6,39 @@ const price = (c: any) => <div><p className="text-lg font-bold">₹{c.final_pric
   {c.final_price < c.price && <><span className="ml-2 text-sm font-normal text-muted line-through">₹{c.price}</span><span className="ml-2 text-sm font-semibold text-good">{c.discount}% off</span></>}</p>
   {c.offer_name && <p className="text-sm text-good">{c.offer_name}{c.offer_ends && ` · until ${when(c.offer_ends)}`}</p>}</div>;
 
-/** Sends the student to PhonePe, or straight to the dashboard when nothing is to be paid. */
+/** Loads Cashfree's official Web Checkout SDK once per browser session. */
+async function loadCashfreeSdk() {
+  const w = window as any;
+  if (w.Cashfree) return;
+  await new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>('script[data-cashfree-sdk]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => reject(new Error('Could not load Cashfree checkout.')), { once: true });
+      if (w.Cashfree) resolve();
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
+    script.async = true;
+    script.dataset.cashfreeSdk = 'true';
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Could not load Cashfree checkout. Please try again.'));
+    document.head.appendChild(script);
+  });
+  if (!w.Cashfree) throw new Error('Cashfree checkout SDK did not initialise.');
+}
+
+/** Creates a server-side Cashfree order, then opens Cashfree Hosted Checkout. */
 async function buyNow(path: string, coupon: string) {
   const o = await api(path, 'POST', { coupon });
-  if (o.redirect) location.href = o.redirect; else location.hash = '#/dashboard';
+  if (o.free) { location.hash = '#/dashboard'; return; }
+  if (!o.paymentSessionId) throw new Error('Cashfree did not return a payment session. Please try again.');
+  await loadCashfreeSdk();
+  const cashfree = (window as any).Cashfree({ mode: o.environment === 'production' ? 'production' : 'sandbox' });
+  await cashfree.checkout({ paymentSessionId: o.paymentSessionId, redirectTarget: '_self' });
 }
+
 function CourseCard({ c, user }: any) {
   const [error, setError] = useState(''), [ok, setOk] = useState(''), [coupon, setCoupon] = useState(''), [total, setTotal] = useState<number | null>(null), [busy, setBusy] = useState(false);
   const run = async (f: () => Promise<unknown>) => {
@@ -71,7 +99,7 @@ export function Offers({ user }: any) {
 }
 const FAQ = [
   ['Which classes are covered?', 'Classes 8, 9 and 10 for the JAC and CBSE boards.'],
-  ['How do I get access to a course?', 'Register, pick a course and pay online with PhonePe, or ask the institute to enrol you.'],
+  ['How do I get access to a course?', 'Register, pick a course and pay securely online, or ask the institute to enrol you.'],
   ['Does it work on a phone?', 'Yes. Notes, videos and tests work in a mobile browser.'],
 ];
 export const Info = ({ title, body }: { title: string; body: string }) => <main className="mx-auto max-w-2xl px-4 py-12"><div className="card grid gap-3">
@@ -112,8 +140,7 @@ export function Home({ user, site }: any) {
     <section className="mx-auto max-w-3xl px-4 py-10"><h2>Frequently asked questions</h2>
       {(pairs(site.faq).length ? pairs(site.faq) : FAQ).map(([q, a]) => <details key={q} className="card mt-3"><summary className="cursor-pointer font-semibold">{q}</summary><p className="mt-2 text-muted">{a}</p></details>)}
     </section>
-    <footer className="border-t border-line bg-white px-4 py-3 text-center text-xs text-muted print:hidden">
-  © 2026 Ohm Classes. All Rights Reserved. | Powered by IAT</footer>
+    <footer className="border-t border-line bg-white p-6 text-center text-muted">{site.site_name} · {site.contact}</footer>
   </main>;
 }
 export function Forgot() {

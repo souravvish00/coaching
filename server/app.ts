@@ -21,15 +21,17 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'same-origin');
   if (process.env.NODE_ENV === 'production' && process.env.COOKIE_SECURE !== '0') res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   const lk = process.env.LIVEKIT_URL ? new URL(process.env.LIVEKIT_URL).host : '';
-  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; " +
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://sdk.cashfree.com; " +
     "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' blob:; frame-src 'self'; " +
-    `connect-src 'self' ${lk ? `wss://${lk} https://${lk}` : ''}; frame-ancestors 'self'`);
+    `connect-src 'self' https://sandbox.cashfree.com https://api.cashfree.com ${lk ? `wss://${lk} https://${lk}` : ''}; frame-ancestors 'self'`);
   // CSRF defence in depth (cookie is already SameSite=Strict)
   const origin = req.headers.origin;
   if (origin && !['GET', 'HEAD'].includes(req.method) && new URL(origin).host !== req.headers.host) fail(403, 'Cross-site request blocked');
   next();
 });
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '1mb', verify: (req: any, _res, buf) => {
+  if (req.originalUrl === '/api/payments/cashfree/webhook') req.rawBody = buf.toString('utf8');
+} }));
 app.use((req, _res, next) => { req.body ??= {}; next(); });
 
 const api = express.Router();
@@ -105,7 +107,7 @@ api.use(admin, content, exams, pay, live, manage, learn, shop, resetRouter(limit
 api.use((_req, res) => { res.status(404).json({ error: 'Not found' }); });
 app.use('/api', api);
 // PhonePe sends the student back here. The result is then checked on the server.
-app.get('/payment-return', (req, res) => res.redirect(303, `/#/payment/${String(req.query.order || '').replace(/[^\w-]/g, '')}`));
+app.get('/payment-return', (req, res) => res.redirect(303, `/#/payment/${String(req.query.order || req.query.order_id || '').replace(/[^\w-]/g, '')}`));
 app.use(express.static(join(__dirname, '..', 'dist')));
 app.use((err: any, _req: any, res: any, _next: any) => {
   const status = err.status || (err.code === '23505' ? 409 : err.code === '23503' ? 400 : 500);

@@ -120,3 +120,27 @@ a question bank.
 
 ## Testing
 `npm test` with `DATABASE_URL` pointing at an empty, disposable database.
+
+
+## Cashfree Payment Gateway
+
+New online course purchases use Cashfree Hosted Web Checkout. Historical PhonePe orders remain readable and can still be reconciled/refunded using the retained PhonePe configuration if needed.
+
+Add these values to the server-side `.env` file (never commit `.env`):
+
+```env
+CASHFREE_ENV=sandbox
+CASHFREE_CLIENT_ID=
+CASHFREE_CLIENT_SECRET=
+CASHFREE_API_VERSION=2025-01-01
+```
+
+Use Cashfree sandbox credentials until the complete test flow has passed. For production, use approved production credentials and set `CASHFREE_ENV=production`. Student accounts must have a valid phone number because Cashfree requires a customer phone number when creating an order.
+
+Configure the Cashfree payment webhook in the Merchant Dashboard as:
+
+`https://YOUR_DOMAIN/api/payments/cashfree/webhook`
+
+Subscribe to payment success/failure/user-dropped and refund status events. The application verifies Cashfree signatures against the exact raw request body. The webhook endpoint is served by the application; it must be reachable over HTTPS.
+
+The browser receives only the `payment_session_id`; the Cashfree Client Secret remains on the server. Payment status is fetched server-to-server before enrolment is activated.
