@@ -95,7 +95,7 @@ test('end to end', async (t) => {
     const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(3000, 'a')]);
     const meta = { batch_id: 1, title: 'Notes', subject: 'Mathematics', chapter: 'Real Numbers', filename: 'n.pdf', size: pdf.length };
     assert.equal((await call(other, 'POST', '/uploads', meta)).status, 403);
-    assert.equal((await call(teacher, 'POST', '/uploads', { ...meta, filename: 'x.html' })).status, 400);
+    assert.equal((await call(teacher, 'POST', '/uploads', { ...meta, filename: 'x.exe' })).status, 400);
     const { id } = (await call(teacher, 'POST', '/uploads', meta)).data;
     assert.equal((await call(teacher, 'PUT', `/uploads/${id}?offset=0`, pdf.subarray(0, 1000))).data.offset, 1000);
     assert.equal((await call(teacher, 'PUT', `/uploads/${id}?offset=0`, pdf.subarray(0, 1000))).status, 409);
@@ -113,6 +113,17 @@ test('end to end', async (t) => {
     assert.equal((await call(student, 'GET', path.replace(/sig=../, 'sig=00'))).status, 403);
     const fake = (await call(teacher, 'POST', '/uploads', { ...meta, size: 20 })).data;
     assert.equal((await call(teacher, 'PUT', `/uploads/${fake.id}?offset=0`, Buffer.alloc(20, 'z'))).status, 400);
+
+    // HTML lessons are accepted, but must always be served sealed off from the site.
+    const page = Buffer.from('<!DOCTYPE html><html><head></head><body><script>1</script></body></html>');
+    const up = (await call(teacher, 'POST', '/uploads', { ...meta, filename: 'lab.html', size: page.length })).data;
+    const lesson = (await call(teacher, 'PUT', `/uploads/${up.id}?offset=0`, page)).data.material_id;
+    await call(teacher, 'PATCH', `/materials/${lesson}`, { published: true });
+    const link = (await call(student, 'GET', `/materials/${lesson}/link`)).data.url;
+    const served = await fetch(new URL(link, `http://localhost:${env.PORT}`), { headers: { cookie: student } });
+    assert.equal(served.status, 200);
+    assert.match(served.headers.get('content-security-policy'), /^sandbox allow-scripts allow-modals;.*connect-src 'none'/);
+    assert.doesNotMatch(served.headers.get('content-security-policy'), /allow-same-origin/);
   });
   await t.test('tests: answers hidden, auto and manual marking, attempt limit', async () => {
     const made = await call(teacher, 'POST', '/batches/1/tests', { title: 'T', duration_min: 10, negative: 0.5, max_attempts: 1, questions: [

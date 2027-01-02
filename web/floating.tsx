@@ -11,8 +11,10 @@ export function FloatingActions({ user, site }: { user: any; site: any }) {
   return <div role="group" aria-label="Quick actions" className="fixed bottom-20 right-2 z-10 flex flex-col gap-2 sm:right-3 sm:gap-3 print:hidden">
     <a className="fab fab-school" href="#/" onClick={again('#/')} aria-label={`${site.site_name} home`} data-tip={`${site.site_name} home`}><Icon name="school" /></a>
     {button('call', 'phone', c.tel, `Call ${c.phone}`, 'Add a phone number in Website settings')}
-    {button('chat', 'chat', c.whatsapp && `https://wa.me/${c.whatsapp}?text=${encodeURIComponent(`Hello ${site.site_name}, I would like to know more about your courses.`)}`,
-      'Chat on WhatsApp', 'Add a "WhatsApp: number" line in Website settings', true)}
+    {c.whatsapp ? button('chat', 'chat', `https://wa.me/${c.whatsapp}?text=${encodeURIComponent(`Hello ${site.site_name}, I would like to know more about your courses.`)}`, 'Chat on WhatsApp', '', true)
+      /* No number yet: the button stays visible and says honestly where it goes. */
+      : <a className="fab fab-chat" href={user?.role === 'admin' ? '#/settings' : '#/contact'} aria-label={user?.role === 'admin' ? 'Add a WhatsApp number in Website settings' : 'Contact us'}
+        data-tip={user?.role === 'admin' ? 'Add a WhatsApp number in Website settings' : 'Contact us'}><Icon name="chat" /></a>}
     <ThemeSwitch user={user} />
   </div>;
 }

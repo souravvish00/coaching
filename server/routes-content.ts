@@ -1,6 +1,6 @@
 import express, { Router } from 'express';
 import { randomBytes, createHmac, timingSafeEqual } from 'node:crypto';
-import { mkdirSync, statSync, existsSync, renameSync, unlinkSync, openSync, readSync, closeSync, writeFileSync, appendFileSync } from 'node:fs';
+import { mkdirSync, statSync, existsSync, renameSync, unlinkSync, openSync, readSync, closeSync, writeFileSync, appendFileSync, readFileSync } from 'node:fs';
 import { join, extname, resolve } from 'node:path';
 import { many, one } from './db';
 import { auth, audit, fail, requireBatch } from './auth';
@@ -17,6 +17,29 @@ const staff = auth('admin', 'teacher');
 const zip = (b: Buffer) => b.subarray(0, 2).toString() === 'PK';
 const ole = (b: Buffer) => b.subarray(0, 4).toString('hex') === 'd0cf11e0';
 const ftyp = (b: Buffer) => b.subarray(4, 8).toString() === 'ftyp';
+const markup = (b: Buffer) => /^(\uFEFF)?\s*(<|$)/.test(b.toString('utf8'));
+const MAX_HTML = 10 * 1024 * 1024; // HTML lessons are read into memory when opened
+
+// HTML lessons are uploaded code. "sandbox" without allow-same-origin gives the page its own empty origin, so it cannot
+// read the session, call this site's API or touch the surrounding page, even if its file address is opened directly.
+const CDN = 'https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com';
+const LESSON_CSP = "sandbox allow-scripts allow-modals; default-src 'none'; " +
+  `script-src 'unsafe-inline' ${CDN}; style-src 'unsafe-inline' https://fonts.googleapis.com ${CDN}; ` +
+  `font-src data: https://fonts.gstatic.com ${CDN}; img-src data: blob: https:; media-src data: blob: https:; ` +
+  "connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
+// A sandboxed page has no browser storage. This stand-in hands saved answers to the viewer, which keeps them for the student.
+const LESSON_BRIDGE = `<script>(function(){var s={},t;try{var n=JSON.parse(window.name);s=n.store||{};t=n.theme}catch(e){}
+if(t)document.documentElement.dataset.theme=t;
+function send(){parent.postMessage({lessonStore:s},'*')}
+var api={getItem:function(k){return Object.prototype.hasOwnProperty.call(s,k)?s[k]:null},setItem:function(k,v){s[k]=String(v);send()},
+removeItem:function(k){delete s[k];send()},clear:function(){s={};send()},key:function(i){return Object.keys(s)[i]||null},get length(){return Object.keys(s).length}};
+Object.defineProperty(window,'localStorage',{value:api,configurable:true})})()</script>`;
+/** Placed at the start of <head> so it runs before the lesson's own scripts, without disturbing the doctype. */
+const withBridge = (html: string) => {
+  const at = /<head(\s[^>]*)?>/i.exec(html) || /<!doctype[^>]*>/i.exec(html);
+  const i = at ? at.index + at[0].length : 0;
+  return html.slice(0, i) + LESSON_BRIDGE + html.slice(i);
+};
 const OOXML = 'application/vnd.openxmlformats-officedocument.';
 export const TYPES: Record<string, [string, (b: Buffer) => boolean]> = {
   '.pdf': ['application/pdf', (b) => b.subarray(0, 5).toString() === '%PDF-'],
@@ -29,6 +52,7 @@ export const TYPES: Record<string, [string, (b: Buffer) => boolean]> = {
   '.jpg': ['image/jpeg', (b) => b.subarray(0, 2).toString('hex') === 'ffd8'],
   '.jpeg': ['image/jpeg', (b) => b.subarray(0, 2).toString('hex') === 'ffd8'],
   '.webp': ['image/webp', (b) => b.subarray(8, 12).toString() === 'WEBP'],
+  '.html': ['text/html; charset=utf-8', markup], '.htm': ['text/html; charset=utf-8', markup],
 };
 
 // ---- Resumable upload: create, PUT chunks at an offset, finalised when complete ----
@@ -38,6 +62,7 @@ content.post('/uploads', staff, async (req: any, res) => {
   if (![title, subject, chapter, filename].every((v) => typeof v === 'string' && v.trim())) fail(400, 'Title, subject, chapter and file are required');
   if (!TYPES[extname(filename).toLowerCase()]) fail(400, 'This file type is not supported');
   if (!Number.isInteger(size) || size <= 0 || size > MAX()) fail(400, 'File is empty or too large');
+  if (/\.html?$/i.test(filename) && size > MAX_HTML) fail(400, 'HTML lessons can be up to 10 MB');
   const id = randomBytes(16).toString('hex');
   await many('INSERT INTO uploads VALUES($1,$2,$3,$4,$5)',
     [id, req.user.id, batch, JSON.stringify({ title, subject, chapter, filename }), size]);
@@ -131,10 +156,15 @@ content.get('/materials/:id/file', auth(), async (req: any, res) => {
   const m = await material(req);
   const exp = Number(req.query.exp), got = Buffer.from(String(req.query.sig)), want = Buffer.from(sign(`${m.id}.${req.user.id}.${exp}`));
   if (!(exp > Date.now()) || got.length !== want.length || !timingSafeEqual(got, want)) fail(403, 'Link expired or invalid');
-  const inline = /^(video|image)\/|pdf$/.test(m.mime);
+  const lesson = m.mime.startsWith('text/html') && !req.query.download;
+  const inline = lesson || /^(video|image)\/|pdf$/.test(m.mime);
   res.setHeader('Content-Type', m.mime);
   res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(m.filename)}`);
   res.setHeader('Cache-Control', 'private, no-store');
+  if (lesson) {
+    res.setHeader('Content-Security-Policy', LESSON_CSP);
+    return res.send(withBridge(readFileSync(join(DIR(), m.stored), 'utf8')));
+  }
   res.sendFile(join(DIR(), m.stored), { cacheControl: false });
 });
 content.post('/materials/:id/progress', auth('student'), async (req: any, res) => {

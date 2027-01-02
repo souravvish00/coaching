@@ -37,16 +37,17 @@ const dial = (n: string) => {
 };
 /**
  * The website settings have one free-text "Contact details" box, so the numbers, email and social links are read from it.
- * WhatsApp is only used when a line mentions WhatsApp, for example "WhatsApp: 98765 43210".
+ * A line mentioning WhatsApp, for example "WhatsApp: 98765 43210", wins; otherwise the first mobile number is used.
  */
 export function contactInfo(text = '') {
   const lines = text.split('\n'), find = (l?: string) => l?.match(MOBILE)?.[0] || l?.match(LANDLINE)?.[0] || '';
   const wa = find(lines.find((l) => /whats\s*app/i.test(l) && find(l)));
   const phone = find(lines.find((l) => !/whats\s*app/i.test(l) && find(l))) || wa;
+  const chat = wa || text.match(MOBILE)?.[0] || '';
   const social = [...text.matchAll(/https?:\/\/(?:www\.)?(facebook|instagram|youtube|youtu\.be|t\.me|twitter|x|linkedin)(?:\.com)?\/[^\s,|]*/gi)]
     .map((m) => ({ url: m[0], name: ({ facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube', 'youtu.be': 'YouTube', 't.me': 'Telegram', twitter: 'X', x: 'X', linkedin: 'LinkedIn' } as any)[m[1].toLowerCase()] }));
   return {
-    phone, tel: phone && 'tel:+' + dial(phone), whatsapp: wa && dial(wa),
+    phone, tel: phone && 'tel:+' + dial(phone), whatsapp: chat && dial(chat),
     email: text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/)?.[0] || '', social,
     text: social.reduce((t, s) => t.replace(s.url, ''), text).split('\n').filter((l) => !/^\s*[\w ]*:?\s*$/.test(l)).join('\n'),
   };

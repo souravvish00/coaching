@@ -23,7 +23,7 @@ export async function upload(file: File, batch: number, meta: any, onProgress: (
 function Uploader({ batch, done }: { batch: number; done: () => void }) {
   const [pct, setPct] = useState<string>(''), chapters = useData('/chapters').data || [];
   const [subject, setSubject] = useState('');
-  return <div className="card"><h2 className="mb-3">Upload notes, slides or a recorded lesson</h2>
+  return <div className="card"><h2 className="mb-3">Upload notes, slides, HTML lessons or a recorded lesson</h2>
     <Form submit="Upload" onSubmit={async (v) => {
       const files = [...(document.getElementById('files') as HTMLInputElement).files!];
       for (const [i, f] of files.entries()) {
@@ -36,9 +36,32 @@ function Uploader({ batch, done }: { batch: number; done: () => void }) {
       <datalist id="subjects">{[...new Set<string>(chapters.map((c: any) => c.subject))].map((s) => <option key={s} value={s} />)}</datalist>
       <datalist id="chapters">{chapters.filter((c: any) => !subject || c.subject === subject).map((c: any) => <option key={c.id} value={c.name} />)}</datalist>
       <label className="rounded-xl border-2 border-dashed border-coral p-5 text-sm font-medium">Drop files here or choose
-        <input id="files" type="file" multiple required accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.mp4,.webm,.mov,.jpg,.jpeg,.png,.webp" /></label>
+        <input id="files" type="file" multiple required accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.mp4,.webm,.mov,.jpg,.jpeg,.png,.webp,.html,.htm" /></label>
       {pct && <p role="status">{pct}</p>}
     </Form></div>;
+}
+/** An uploaded HTML lesson, sandboxed. Its saved answers are kept in this browser, separately for each student. */
+function Lesson({ m, url }: { m: any; url: string }) {
+  const frame = useRef<HTMLIFrameElement>(null), me = useData('/me').data;
+  const key = me && `lesson:${me.id}:${m.id}`;
+  useEffect(() => {
+    if (!key) return;
+    const keep = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow || !e.data?.lessonStore) return;
+      const text = JSON.stringify(e.data.lessonStore);
+      if (text.length < 200_000) try { localStorage.setItem(key, text); } catch { /* storage full or blocked */ }
+    };
+    addEventListener('message', keep);
+    return () => removeEventListener('message', keep);
+  }, [key]);
+  if (!key) return <p className="text-muted">Loading lesson…</p>;
+  let store = {};
+  try { store = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* start fresh */ }
+  return <>
+    <button className="btn2 justify-self-start" onClick={() => frame.current?.requestFullscreen?.()}>Full screen</button>
+    <iframe ref={frame} title={m.title} src={url} name={JSON.stringify({ theme: document.documentElement.dataset.theme, store })}
+      sandbox="allow-scripts allow-modals" allow="fullscreen" className="h-[80vh] w-full rounded-xl border border-line bg-white" />
+  </>;
 }
 export function Viewer({ m, student, close }: { m: any; student: boolean; close: () => void }) {
   const { data, error } = useData(`/materials/${m.id}/link`);
@@ -56,12 +79,13 @@ export function Viewer({ m, student, close }: { m: any; student: boolean; close:
       <label className="flex items-center gap-2 text-sm">Speed
         <select className="!w-24" defaultValue="1" onChange={(e) => { video.current!.playbackRate = +e.target.value; }}>
           {['0.75', '1', '1.25', '1.5', '2'].map((s) => <option key={s} value={s}>{s}×</option>)}</select></label>
-    </> : data.mime.startsWith('image/') ? <img src={data.url} alt={m.title} />
+    </> : data.mime.startsWith('text/html') ? <Lesson m={m} url={data.url} />
+      : data.mime.startsWith('image/') ? <img src={data.url} alt={m.title} />
       : data.mime === 'application/pdf' ? <><iframe title={m.title} src={data.url} className="h-[70vh] w-full" /><a className="underline" href={data.url} target="_blank">Open PDF in a new tab</a></>
       : <p>This file type opens in an app on your device.</p>)}
     {student && data && !data.mime.startsWith('video/') && <button className="btn justify-self-start"
       onClick={() => api(`/materials/${m.id}/progress`, 'POST', { seconds: 0, completed: true }).then(() => toast('Marked as completed'))}>Mark as completed</button>}
-    {data && (data.downloadable || !/^(video|image)|pdf/.test(data.mime)) && <a className="btn2 justify-self-start" href={data.url} download>Download</a>}
+    {data && (data.downloadable || !/^(video|image|text\/html)|pdf/.test(data.mime)) && <a className="btn2 justify-self-start" href={`${data.url}&download=1`} download>Download</a>}
   </div>;
 }
 
