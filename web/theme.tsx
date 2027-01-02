@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './ui';
+import { Icon } from './site';
 
 /** The choice is saved on the account; the browser copy is only for before login and first paint. */
 export function ThemeSwitch({ user }: { user: any }) {
@@ -14,9 +15,7 @@ export function ThemeSwitch({ user }: { user: any }) {
     apply(t);
     if (user) { user.theme = t; api('/me/theme', 'PUT', { theme: t }).catch(() => {}); }
   }
-  return <div className="flex gap-1" role="group" aria-label="Colour theme">
-    {[['light', '☀️', 'Light mode'], ['dark', '🌙', 'Dark mode']].map(([t, icon, label]) =>
-      <button key={t} aria-label={label} title={label} aria-pressed={theme === t} onClick={() => choose(t)}
-        className={`cursor-pointer rounded-lg border px-2 py-1 ${theme === t ? 'border-coral-dark bg-peach' : 'border-line'}`}>{icon}</button>)}
-  </div>;
+  const next = theme === 'dark' ? 'light' : 'dark', label = `Switch to ${next} mode`;
+  return <button type="button" className="fab fab-theme" aria-label={label} data-tip={label} onClick={() => choose(next)}>
+    <Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>;
 }
